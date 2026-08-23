@@ -302,6 +302,7 @@
 
       "installed": {
         ".read": "auth != null",
+        ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'REDACTED_ADMIN_UID')",
         "$uid": {
           ".write": "auth != null && ($uid === auth.uid || root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'REDACTED_ADMIN_UID')",
           "$game_key": { ".validate": "!newData.exists() || newData.isBoolean()" }
