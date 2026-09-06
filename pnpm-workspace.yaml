@@ -1,0 +1,8 @@
+# Optional dependency installers are deliberately disabled for the local emulator suite.
+allowBuilds:
+  protobufjs: false
+  re2: false
+
+# Temporary compatible security update until the CLI dependencies adopt qs 6.16.
+overrides:
+  'qs@<6.16.0': 6.16.0
