@@ -7,10 +7,10 @@ const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 const apiSource = read('api/game-deals.js')
-    .replace("import { guard } from './_guard.js';", 'const guard = () => false;')
+    .replace(/^import .*;$/gm, '')
     .replace('export default async function handler', 'async function handler')
     + '\nthis.__deals = { extractSteamPromoText, buildSteamDeal, mergeDeals };';
-const apiContext = vm.createContext({ console, URLSearchParams, encodeURIComponent });
+const apiContext = vm.createContext({ console, URLSearchParams, encodeURIComponent, http:{boundedFetch(){throw Error('Pure deal test must not make an upstream request.');}} });
 vm.runInContext(apiSource, apiContext, { filename: 'api/game-deals.js' });
 
 const dealTools = apiContext.__deals;

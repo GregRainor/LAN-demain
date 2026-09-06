@@ -54,7 +54,18 @@ const commands = {
     commandBrowser: 'node scripts/run-g1-command-tests.js',
     lifecycle: 'node scripts/verify-lifecycle.js',
     cycleBrowser: 'node scripts/run-g1-cycle-tests.js',
-    g1full: 'node scripts/run-g1-suite.js'
+    g1full: 'node scripts/run-g1-suite.js',
+    g2: 'node scripts/run-g2-tests.js',
+    g2integration: 'node scripts/run-g2-integration-tests.js',
+    g2full: 'node scripts/run-g2-suite.js',
+    pseudo: 'node scripts/run-g2-pseudo-tests.js',
+    account: 'node scripts/run-g2-account-tests.js',
+    content: 'node scripts/run-g2-content-tests.js',
+    installation: 'node scripts/verify-installation.js',
+    access: 'node scripts/verify-access.js',
+    budget: 'node scripts/verify-api-budget.js',
+    privacy: 'node scripts/verify-privacy.js',
+    g2preview: 'node scripts/preview-g2.js'
 };
 const mode = process.argv[2] || 'verify';
 if (process.argv.length > 3 || !Object.hasOwn(commands, mode)) throw new Error('Use verify, browser, restore, all or g1; custom commands and real project IDs are not accepted.');

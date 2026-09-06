@@ -21,6 +21,9 @@ const Sfx = (function () {
     let ctx = null;
     let master = null;
     let muted = false;
+    const voices = new Set();
+    function track(source) { voices.add(source); source.addEventListener('ended', () => voices.delete(source), { once: true }); }
+    function stop() { for (const voice of voices) { try { voice.stop(); } catch (_) {} } voices.clear(); }
 
     try {
         muted = localStorage.getItem(STORE_KEY) === 'off';
@@ -50,6 +53,7 @@ const Sfx = (function () {
 
     function toggle() {
         muted = !muted;
+        if (muted) stop();
         try { localStorage.setItem(STORE_KEY, muted ? 'off' : 'on'); } catch (_e) { /* tant pis */ }
         if (!muted) wake();
         return !muted;
@@ -85,6 +89,7 @@ const Sfx = (function () {
         gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
 
         osc.connect(gain).connect(master);
+        track(osc);
         osc.start(at);
         osc.stop(at + dur + 0.03);
     }
@@ -111,6 +116,7 @@ const Sfx = (function () {
         gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
 
         source.connect(filter).connect(gain).connect(master);
+        track(source);
         source.start(at);
         source.stop(at + dur + 0.03);
     }
@@ -146,6 +152,7 @@ const Sfx = (function () {
 
     return {
         wake,
+        stop,
         isEnabled,
         toggle,
 
@@ -167,10 +174,9 @@ const Sfx = (function () {
            basse qui donne le poids du paquet qui s'ouvre. */
         packOpen() {
             if (!wake()) return;
-            whoosh({ dur: 0.42, from: 320, to: 5200, q: 0.9, gain: 0.26 });
-            tone({ freq: 90, glide: 42, type: 'sine', dur: 0.5, gain: 0.3 });
-            tone({ freq: 660, glide: 1320, type: 'triangle', at: 0.05, dur: 0.25, gain: 0.12 });
-            sparkle(10, 0.35, 0.05);
+            whoosh({ dur: 0.28, from: 650, to: 3900, q: 1.4, gain: 0.22 });
+            whoosh({ dur: 0.045, from: 3200, to: 850, q: 2.5, gain: 0.2 });
+            tone({ freq: 110, glide: 65, type: 'sine', dur: 0.16, gain: 0.15 });
         },
 
         /* La carte se retourne : un tic de carton, rien de plus. Il sonne
@@ -183,6 +189,9 @@ const Sfx = (function () {
         /* La carte est retournée : le son qui dit ce qu'on vient de sortir. */
         reveal(rarity) {
             if (!wake()) return;
+            if (rarity === 'common' || rarity === 'uncommon') {
+                whoosh({dur:0.04,from:1300,to:600,q:2,gain:0.08});return;
+            }
             const sting = STINGS[rarity] || STINGS.common;
 
             for (let i = 0; i < sting.notes; i++) {
@@ -190,7 +199,7 @@ const Sfx = (function () {
                     freq: SCALE[i],
                     type: i === sting.notes - 1 ? 'triangle' : 'sine',
                     at: i * 0.055,
-                    dur: i === sting.notes - 1 ? 0.42 : 0.13,
+                    dur: i === sting.notes - 1 ? 0.24 : 0.10,
                     gain: sting.gain
                 });
             }
@@ -198,10 +207,10 @@ const Sfx = (function () {
             // Les raretés du haut posent une basse sous la cascade : c'est elle
             // qu'on sent dans la poitrine, pas les aigus.
             if (sting.boom) {
-                tone({ freq: 130, glide: 65, type: 'sine', dur: 0.6, gain: 0.26 });
+                tone({ freq: 130, glide: 65, type: 'sine', dur: 0.3, gain: 0.20 });
             }
             if (sting.sparkle) {
-                sparkle(sting.sparkle, 0.45, 0.055);
+                sparkle(Math.min(10, sting.sparkle), 0.3, 0.04);
             }
         },
 

@@ -1,11 +1,4 @@
-// --- CONFIGURATION FIREBASE (REMPLACEZ PAR VOS CLÉS) ---
-const firebaseConfig = {
-    apiKey: "VOTRE_API_KEY",
-    authDomain: "VOTRE_PROJET.firebaseapp.com",
-    databaseURL: "https://VOTRE_PROJET.firebasedatabase.app",
-    projectId: "VOTRE_PROJET",
-    storageBucket: "VOTRE_PROJET.firebasestorage.app",
-    messagingSenderId: "VOTRE_SENDER_ID",
-    appId: "VOTRE_APP_ID"
-};
-const ADMIN_UID = "VOTRE_ADMIN_UID_ICI";
+// Documentation only. The build generates dist/config.js from .env variables.
+// Use .env.example and bootstrap-instance.js; administrator access lives in the database.
+const firebaseConfig={apiKey:"YOUR_WEB_API_KEY",authDomain:"your-project.firebaseapp.com",databaseURL:"https://your-project-default-rtdb.europe-west1.firebasedatabase.app",projectId:"your-project",appId:"YOUR_WEB_APP_ID"};
+const ADMIN_UID="";

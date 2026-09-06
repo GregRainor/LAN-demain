@@ -17,8 +17,10 @@ function createRoot() {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lan-g0-build-'));
     temporaryRoots.push(root);
     for (const name of [...PUBLIC_ASSETS, 'build-config.js', 'vercel.json', 'package.json', '.gitignore', 'database.rules.json']) {
+        fs.mkdirSync(path.dirname(path.join(root,name)),{recursive:true});
         fs.copyFileSync(path.join(sourceRoot, name), path.join(root, name));
     }
+    fs.cpSync(path.join(sourceRoot, 'locales'), path.join(root, 'locales'), {recursive:true});
     fs.mkdirSync(path.join(root, 'docs'));
     fs.mkdirSync(path.join(root, 'api'));
     fs.writeFileSync(path.join(root, 'docs', 'private.md'), 'PRIVATE_DOCUMENT_SENTINEL');
@@ -57,12 +59,8 @@ test('two builds preserve every source hash and the Git status', () => {
 test('only the explicit public resources enter dist', () => {
     const root = createRoot();
     build({ root, env: { ...fixtureEnv, STEAM_API_KEY: 'PRIVATE_SERVER_SECRET_SENTINEL' } });
-    const expected = [
-        'desktop.html', 'm.html', 'style.css', 'desktop-v2.css', 'mobile.css',
-        'core.js', 'runtime.js', 'preparation.js', 'preparation.css', 'newScript.js', 'mobile.js', 'sound.js', 'favicon.png',
-        'config.js', 'build-manifest.json'
-    ].sort();
-    assert.deepEqual(fs.readdirSync(path.join(root, 'dist')).sort(), expected);
+    const expected = [...PUBLIC_ASSETS, ...PUBLIC_ASSETS.filter(n=>n.endsWith('.html')||(n.endsWith('.js')&&n!=='locale.js')).map(n=>n.replace(/\.(html|js)$/,'.en.$1')), 'features/catalogs.js','features/catalogs.en.js','features/mobile-workspace.js','features/mobile-workspace.en.js','features/desktop-workspace.js','features/desktop-workspace.en.js','config.js', 'build-manifest.json'].sort();
+    assert.deepEqual(fs.readdirSync(path.join(root, 'dist'),{recursive:true}).filter(n=>fs.statSync(path.join(root,'dist',n)).isFile()).map(n=>n.replaceAll('\\','/')).sort(), expected);
     for (const file of expected) {
         const content = fs.readFileSync(path.join(root, 'dist', file), 'utf8');
         assert(!/PRIVATE_(?:DOCUMENT|API_SOURCE|SERVER_SECRET)_SENTINEL/.test(content));
@@ -86,8 +84,8 @@ test('asset fingerprints change with content; remote SRI scripts stay intact', (
     const root = createRoot();
     build({ root, env: fixtureEnv });
     const before = fs.readFileSync(path.join(root, 'dist', 'desktop.html'), 'utf8');
-    const token = html => /src="core\.js\?v=([^"]+)"/.exec(html)[1];
-    fs.appendFileSync(path.join(root, 'core.js'), '\n// changed fixture source\n');
+    const token = html => /src="newScript\.js\?v=([^"]+)"/.exec(html)[1];
+    fs.appendFileSync(path.join(root, 'core.js'), '\nglobalThis.buildFixtureChanged = true;\n');
     build({ root, env: fixtureEnv });
     const after = fs.readFileSync(path.join(root, 'dist', 'desktop.html'), 'utf8');
     assert.notEqual(token(before), token(after));
@@ -101,7 +99,7 @@ test('configuration serializes quotes, newlines and script-looking input as data
     const context = vm.createContext({});
     vm.runInContext(generateConfig({ ...fixtureEnv, FIREBASE_API_KEY: odd }), context);
     assert.equal(vm.runInContext('firebaseConfig.apiKey', context), odd);
-    assert.equal(vm.runInContext('ADMIN_UID', context), fixtureEnv.ADMIN_UID);
+    assert.equal(vm.runInContext('ADMIN_UID', context), '');
     assert.equal(context.injected, undefined);
 });
 

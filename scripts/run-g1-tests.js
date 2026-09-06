@@ -165,8 +165,9 @@ const baseline = process.env.LAN_G1_BASELINE === '1';
                     } else {
                         await importing.page.locator('[data-desktop-destination="games"]').click();
                         await importing.page.locator('[data-desktop-target="lan-library"]').click();
-                        await importing.page.locator('#lan-library .link-steam > summary').click();
                     }
+                    await importing.page.locator(mode === 'mobile' ? '[data-screen="biblio"] .lan-library-manager > summary' : '#lan-library .lan-library-manager > summary').click();
+                    await importing.page.locator(mode === 'mobile' ? '[data-screen="biblio"] .lan-library-manager > details > summary' : '#lan-library .link-steam > summary').click();
                     importing.api.steamReply = { steamId, personaName: 'Imported Fixture', gameCount: 1, games: [{ name: 'Imported Game', appId: 123, playtimeMinutes: 0 }] };
                     const input = importing.page.locator(mode === 'mobile' ? '#m-steam-input' : '#lan-library .js-steam-input');
                     const button = importing.page.locator(mode === 'mobile' ? '#m-steam-link' : '#lan-library .js-steam-add');

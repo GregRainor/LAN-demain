@@ -52,11 +52,13 @@ async function fetchProfile(steamId, apiKey) {
     };
 }
 
-import { guard } from './_guard.js';
+import { integrationGuard } from './_guard.js';
+import http from '../server/http.cjs';
+const fetch = http.boundedFetch;
 
 export default async function handler(request, response) {
     // Consomme STEAM_API_KEY : origine + rate-limit
-    if (guard(request, response, { limit: 60, strict: true })) return;
+    if (await integrationGuard(request, response, { weight: 3 })) return;
 
     response.setHeader('Cache-Control', 'no-store');
     const { profile, refresh } = request.query;
@@ -119,7 +121,7 @@ export default async function handler(request, response) {
         });
 
     } catch (error) {
-        console.error('Erreur interne du serveur:', error);
+        console.error('Integration request failed');
         return response.status(500).json({ error: 'Erreur interne du serveur' });
     }
 }

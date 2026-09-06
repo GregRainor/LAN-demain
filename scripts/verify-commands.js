@@ -28,7 +28,7 @@ function client(user, { loseReply = false } = {}) {
 (async () => {
     const admin = await signInUser('commands-admin'), second = await signInUser('commands-second'), player = await signInUser('commands-player');
     const fixture = makeLan({ admin: admin.uid, player: player.uid });
-    fixture.lan.roles[second.uid] = 'admin';
+    fixture.lan.access.members[second.uid] = 'admin';
     await databaseRequest('', { method: 'PUT', data: fixture, owner: true });
     const claim = { ...fixture.lan.claims.pending, ...claimQuote(fixture.lan.challenges.team), ts: stamp };
     const putClaim = (id, data = claim) => databaseRequest('lan/claims/' + id, { method: 'PUT', data, token: player.token });

@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="style.css?v=20260901-trade-workspace">
     <link rel="stylesheet" href="desktop-v2.css?v=20260901-trade-workspace">
     <link rel="stylesheet" href="preparation.css">
+    <link rel="stylesheet" href="presentation.css">
 </head>
 
 <body>
@@ -74,7 +75,7 @@
                     <strong id="desktop-level-value">1</strong>
                     <span id="desktop-level-bars" class="desktop-level-bars" aria-hidden="true"></span>
                 </div>
-                <div class="desktop-wallet" id="desktop-wallet-value">0 zł</div>
+                <button type="button" class="desktop-wallet" id="desktop-wallet-value" data-desktop-target="lan-boutique" data-live-only aria-label="Ouvrir la boutique">0 zł</button>
             <!-- Notification Bell -->
             <button id="btn-notifications" class="gold-link-btn" title="Notifications"
                 style="position: relative; display: none; margin-right: 10px;">
@@ -526,6 +527,7 @@
 
                         <label class="field-label" for="lan-start-time">Heure de début</label>
                         <input type="time" id="lan-start-time" class="luxury-input" data-schedule="lanStartTime">
+<label>Fuseau de la LAN <input type="text" data-schedule="lanTimeZone" placeholder="Europe/Paris" list="lan-timezones"></label>
 
                         <label class="field-label" for="lan-end-date">Date de fin (si ça dure plusieurs
                             jours)</label>
@@ -533,7 +535,7 @@
 
                         <label class="field-label" for="lan-place">Lieu</label>
                         <input type="text" id="lan-place" class="luxury-input" maxlength="200"
-                            placeholder="Ex : chez Greg, 12 rue des Pixels" data-schedule="lanPlace">
+                            placeholder="Ex : chez l’hôte, 12 rue des Pixels" data-schedule="lanPlace">
 
                         <button class="btn-block schedule-save-btn">Annoncer la date</button>
                     </div>
@@ -555,7 +557,7 @@
                             <option value="">Sélectionner un joueur...</option>
                         </select>
                         <select id="role-type-select" class="luxury-input">
-                            <option value="player">Joueur (défaut)</option>
+                            <option value="member">Joueur (défaut)</option>
                             <option value="mixologist">Mixologue</option>
                             <option value="gamemaster">Maître du jeu</option>
                             <option value="admin">Admin</option>
@@ -689,9 +691,10 @@
                         <div class="board">
                             <section class="luxury-panel board-hero">
                                 <div class="board-hero__now">
-                                    <span class="desktop-card-label">LA PARTIE EN COURS</span>
+                                    <span class="desktop-card-label">LAN EN COURS · AU PROGRAMME</span>
                                     <strong id="board-now-title" class="board-now__title">Rien de lancé</strong>
                                     <p id="board-now-meta" class="board-now__meta"></p>
+                                    <button type="button" class="lan-now-action" data-desktop-target="lan-defis">Relever un défi</button>
                                 </div>
 
                                 <!-- Les raccourcis ne font rien eux-mêmes : ils
@@ -705,8 +708,7 @@
                                             <span aria-hidden="true">▮</span>Lancer un sondage</button>
                                         <button type="button" class="board-action" data-desktop-target="lan-food">
                                             <span aria-hidden="true">♨</span>Ouvrir une commande</button>
-                                        <button type="button" class="board-action" data-desktop-target="lan-defis">
-                                            <span aria-hidden="true">★</span>Relever un défi</button>
+
                                         <button type="button" class="board-action" data-desktop-target="lan-tcg">
                                             <span aria-hidden="true">▤</span>Ouvrir un booster</button>
                                         <button type="button" class="board-action" id="board-action-event">
@@ -1290,6 +1292,7 @@
                                 <label for="lan-start-time-active">Heure de début</label>
                                 <input type="time" id="lan-start-time-active" class="luxury-input"
                                     data-schedule="lanStartTime">
+<label>Fuseau de la LAN <input type="text" data-schedule="lanTimeZone" placeholder="Europe/Paris" list="lan-timezones"></label>
                                 <label for="lan-end-date-active">Date de fin (si ça dure plusieurs jours)</label>
                                 <input type="date" id="lan-end-date-active" class="luxury-input"
                                     data-schedule="lanEndDate">
@@ -1336,7 +1339,7 @@
                                 </select>
                                 <div style="display: flex; gap: 10px;">
                                     <select id="role-type-select-lan" class="luxury-input" style="flex: 1;">
-                                        <option value="player">Joueur (défaut)</option>
+                                        <option value="member">Joueur (défaut)</option>
                                         <option value="mixologist">Mixologue</option>
                                         <option value="gamemaster">Maître du jeu</option>
                                         <option value="admin">Admin</option>
@@ -1362,10 +1365,7 @@
 
                             <div class="panel-section" style="margin-top: 20px;">
                                 <h4 class="section-title">🎉 Nouvelle LAN</h4>
-                                <p class="panel-section__text">Archive la soirée en cours (classement, événements,
-                                    créations kocktails, sondages) dans l'historique, puis remet tout à zéro :
-                                    commandes et bibliothèques comprises. Seule la carte officielle des
-                                    kocktails est conservée.</p>
+                                <p class="panel-section__text">Archive la soirée en cours puis prépare la suivante. Les bibliothèques partagées et la carte officielle des cocktails sont conservées.</p>
                                 <label class="field-label" for="new-lan-name">Nom de la nouvelle LAN</label>
                                 <input type="text" id="new-lan-name" class="luxury-input"
                                     placeholder="Ex : LAN de Noël">
@@ -1806,6 +1806,7 @@
          produit. Trois temps — le paquet fermé, les cartes une à une de la
          plus commune à la plus rare, puis la planche complète. -->
     <div id="pack-reveal-overlay" class="reveal-overlay" style="display:none;">
+        <button type="button" class="lan-reveal-close" id="reveal-close" aria-label="Fermer l’ouverture">×</button>
         <p class="reveal-seal" id="reveal-seal"></p>
 
         <!-- On tranche la bande du haut d'un glissement latéral : l'entaille
@@ -2050,11 +2051,25 @@
     <div id="toast-container"></div>
 
     <script defer src="config.js"></script>
+    <script defer src="locale.js"></script>
+    <script defer src="time.js"></script>
+    <script defer src="features.js"></script>
     <script defer src="core.js?v=20260901-trade-workspace"></script>
+    <script defer src="api-client.js"></script>
+    <script defer src="services/session.js"></script>
+    <script defer src="services/catalogs.js"></script>
+    <script defer src="state/render.js"></script>
+    <script defer src="ui/rows.js"></script>
+    <script defer src="services/commands.js"></script>
+    <script defer src="services/presence.js"></script>
+    <script defer src="domain/notifications.js"></script>
+    <script defer src="services/history.js"></script>
     <script defer src="runtime.js"></script>
-    <script defer src="preparation.js"></script>
+    <script defer src="access.js"></script>
+    <script defer src="presentation.js"></script>
     <script defer src="sound.js"></script>
     <script defer src="newScript.js?v=20260901-trade-workspace"></script>
+<datalist id="lan-timezones"><option value="Europe/Paris"><option value="America/New_York"><option value="America/Los_Angeles"><option value="UTC"></datalist>
 </body>
 
 </html>

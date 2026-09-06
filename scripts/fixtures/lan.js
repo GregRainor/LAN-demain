@@ -3,14 +3,14 @@
 // Fictional, deliberately stable fixture. It never imports production exports.
 function makeLan({ admin = 'g0-admin', player = 'g0-player', other = 'g0-other' } = {}) {
     const stamp = Date.UTC(2026, 8, 1, 18);
-    return {
+    const fixture = {
         lan: {
             settings: {
                 lanName: 'LAN de test G0', isLanActive: true, isVotingOpen: false,
                 lanFinished: false, topGamesCount: 5, voteRoundId: 'g0-round',
                 lanDate: '2026-09-05', lanEndDate: '2026-09-06', lanLocation: 'Lieu fictif'
             },
-            roles: { [admin]: 'admin' },
+            access: { members: { [admin]: 'admin', [player]: 'member', [other]: 'member' } },
             users: { [admin]: { name: 'Camille Test' }, [player]: { name: 'Alex Test' }, [other]: { name: 'Sam Test' } },
             votes: {
                 [admin]: { name: 'Camille Test', roundId: 'g0-round', revision: 1, updatedAt: stamp, updatedByDevice: 'desktop', votes: { p1: ['Deep Rock Galactic'], p2: ['Rocket League'], p3: ['Valheim'] } },
@@ -52,5 +52,7 @@ function makeLan({ admin = 'g0-admin', player = 'g0-player', other = 'g0-other' 
             [player]: { fixture: { state: 'online', name: 'Alex Test' } }
         }
     };
+    fixture.lan.historyIndex=require('../../domain/history.js').index(fixture.lan.history);
+    return fixture;
 }
 module.exports = { makeLan };

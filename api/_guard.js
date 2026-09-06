@@ -1,97 +1,34 @@
-// Garde partagée par les endpoints /api/*.
-//
-// Les fonctions étaient totalement ouvertes : n'importe qui sur Internet pouvait
-// les appeler comme un proxy gratuit et consommer STEAM_API_KEY / ITAD_API_KEY.
-// Deux défenses, sans toucher au client (les requêtes de l'app passent telles quelles) :
-//
-//   1. Liste blanche d'origine : bloque l'usage cross-site (ces endpoints
-//      embarqués comme API gratuite sur un autre site). Un navigateur envoie
-//      Origin (CORS/POST) ou au moins Referer sur une requête same-origin.
-//   2. Rate-limit best-effort par IP, réservé aux endpoints qui consomment une
-//      clé payante. Volontairement absent des endpoints publics/en rafale
-//      (la marquee tire ~25 images), car une LAN partage souvent UNE IP
-//      publique (NAT du lieu) : throttler à l'IP y couperait toute la soirée.
-//
-// Limite connue : l'état mémoire est par instance chaude (serverless), donc le
-// rate-limit n'est pas dur et un abus distribué le contourne. Pour une limite
-// dure, brancher un store partagé (Vercel KV / Upstash). L'origine, elle, est
-// spoofable via curl : c'est une défense contre l'abus navigateur cross-site,
-// complétée par le rate-limit sur les endpoints à clé.
+import locale from '../server/locale.cjs';
+import rest from '../server/firebase-rest.cjs';
+import access from '../server/access.cjs';
+import quota from '../server/quota.cjs';
+import errors from '../server/errors.cjs';
 
-const ALLOWED_HOSTS = ['lan-demain.vercel.app'];
-
-// Les preview du projet, et elles seules. L'ancienne règle acceptait tout
-// `*.vercel.app` : n'importe quel site hébergé chez Vercel passait la garde.
-const PREVIEW_PREFIX = 'lan-demain-';
-
-const WINDOW_MS = 60_000;
-const buckets = new Map(); // ip -> { count, resetAt }
-
-function hostAllowed(value) {
-    try {
-        const host = new URL(value).host;
-        if (ALLOWED_HOSTS.includes(host)) return true;
-        return host.startsWith(PREVIEW_PREFIX) && host.endsWith('.vercel.app');
-    } catch (_e) {
-        return false;
-    }
+export function hostAllowed(value,env=process.env){
+    try{const url=new URL(value);if(url.username||url.password)return false;const configured=[...(env.APP_ORIGINS||'').split(','),env.VERCEL_URL?'https://'+env.VERCEL_URL:''].filter(Boolean).map(origin=>new URL(origin.trim()).origin);return configured.includes(url.origin);}catch{return false;}
 }
-
-// options.strict : exiger une provenance explicite. La page pose
-// `Referrer-Policy: strict-origin-when-cross-origin`, qui envoie l'URL
-// complète en Referer sur une requête same-origin : les appels de
-// l'application en portent donc toujours un. Sans ce mode, un simple
-// `curl` sans en-tête passait — gratuit sur les endpoints publics, mais
-// c'est une clé payante qui partait sur les autres.
-function sameOrigin(req, strict) {
-    const origin = req.headers.origin;
-    if (origin) return hostAllowed(origin);
-    const referer = req.headers.referer;
-    if (referer) return hostAllowed(referer);
-    return !strict;
-}
-
-function clientIp(req) {
-    const xff = req.headers['x-forwarded-for'];
-    if (xff) return String(xff).split(',')[0].trim();
-    return (req.socket && req.socket.remoteAddress) || 'unknown';
-}
-
-function rateLimited(req, limit) {
-    const ip = clientIp(req);
-    const now = Date.now();
-    let bucket = buckets.get(ip);
-    if (!bucket || now > bucket.resetAt) {
-        bucket = { count: 0, resetAt: now + WINDOW_MS };
-        buckets.set(ip, bucket);
-    }
-    bucket.count++;
-
-    // Nettoyage opportuniste : évite une croissance mémoire non bornée
-    if (buckets.size > 5000) {
-        for (const [key, value] of buckets) if (now > value.resetAt) buckets.delete(key);
-    }
-
-    return bucket.count > limit ? Math.ceil((bucket.resetAt - now) / 1000) : 0;
-}
-
-// Renvoie true si la requête a été refusée (et la réponse déjà envoyée).
-// options.limit : requêtes/minute/IP autorisées (omis => pas de throttle).
-// options.strict : refuser une requête sans Origin ni Referer.
-export function guard(req, res, options = {}) {
-    if (!sameOrigin(req, options.strict)) {
-        res.status(403).json({ error: 'Origine non autorisée' });
-        return true;
-    }
-
-    if (options.limit) {
-        const retryAfter = rateLimited(req, options.limit);
-        if (retryAfter) {
-            res.setHeader('Retry-After', String(retryAfter));
-            res.status(429).json({ error: 'Trop de requêtes, réessayez dans un instant' });
-            return true;
-        }
-    }
-
+export function guard(req,res,{strict=false}={}){
+    locale.localizeResponse(req,res);
+    const origin=req.headers.origin||req.headers.referer;
+    if((!origin&&strict)||(origin&&!hostAllowed(origin))){res.status(403).json({error:'Origine non autorisée.'});return true;}
     return false;
+}
+export async function integrationGuard(req,res,{weight=1,configFactory=rest.productionConfig,env=process.env}={}){
+    // Authenticated responses must never bypass membership through a CDN hit.
+    const set=res.setHeader.bind(res);res.setHeader=(key,value)=>set(key,key.toLowerCase()==='cache-control'?'private, no-store':value);
+    res.setHeader('Cache-Control','private, no-store');
+    if(req.method!=='GET'){res.status(405).json({error:'Utilisez GET.'});return true;}
+    if(guard(req,res,{strict:true}))return true;
+    if(env.LAN_INTEGRATIONS_ENABLED!=='true'){res.status(503).json({code:'INTEGRATIONS_DISABLED',error:'Les intégrations sont désactivées sur cette instance.'});return true;}
+    const query=req.query||{};
+    if(Object.keys(query).length>8||Object.entries(query).some(([key,value])=>key.length>30||typeof value!=='string'||value.length>300)||String(req.url||'').length>2048){res.status(413).json({error:'Requête trop volumineuse.'});return true;}
+    if(query.appid&&!/^\d{1,10}$/.test(query.appid)){res.status(400).json({error:'Identifiant de jeu invalide.'});return true;}
+    if(query.market&&!/^[A-Z]{2}$/i.test(query.market)||query.language&&!/^[a-z]{2}-[a-z]{2}$/i.test(query.language)){res.status(400).json({error:'Langue ou marché invalide.'});return true;}
+    try{
+        const config=configFactory(),actor=await rest.verifyIdentity(config,/^Bearer (.+)$/.exec(req.headers.authorization||'')?.[1]),store=rest.createStore(config);
+        await access.requireMember(store,actor);
+        const policy=await store.get('lan/servicePolicy');if(policy?.integrationsEnabled!==true){res.status(503).json({error:'Intégrations temporairement arrêtées.'});return true;}
+        await quota.consumeQuota(store,actor.uid,weight,{userLimit:Number(env.LAN_API_USER_QUOTA)||1200,globalLimit:Number(env.LAN_API_GLOBAL_QUOTA)||12000});
+        return false;
+    }catch(error){const known=error instanceof errors.CommandError;res.status(known?error.status:503).json({code:known?error.code:'UNAVAILABLE',error:known?error.message:'Intégration indisponible.'});return true;}
 }

@@ -258,10 +258,9 @@ assert(/function openLanHistory\(\)/.test(script)
     && /destination === 'history'[\s\S]{0,120}openLanHistory\(\)/.test(script), 'The rail must open the history window');
 // Supprimer une LAN archivée : les règles autorisent l'écriture sur
 // lan/history aux seuls admins, la confirmation reste obligatoire.
-assert(/db\.ref\(`lan\/history\/\$\{entry\.id\}`\)\.remove\(\)/.test(script)
+assert(/desktopHistory\.remove\(entry\.id\)/.test(script)
     && /askConfirm\([\s\S]{0,160}de l'historique/.test(script), 'Deleting an archived LAN must be admin-only and confirmed');
-assert(/"history":\s*\{\s*"\.read"[^}]*"\.write":\s*"auth != null && \(root\.child\('lan\/roles'\)/.test(rules),
-    'lan/history must stay admin-writable for the delete action to work');
+assert(JSON.parse(rules).rules.lan.history.$historyId['.write'].includes("root.child('lan/access/members').child(auth.uid).val() === 'admin'") && JSON.parse(rules).rules.lan.history.$historyId['.write'].includes('!newData.exists()'), 'Only an administrator can delete an archive.');
 
 /* --- La Boutique : trois volets, plus aucun panneau éteint ---------------- */
 assert(!/#lan-boutique[^{]*\.dashboard-grid\s*\{[^}]*display:\s*none/.test(desktopCss),
@@ -310,7 +309,7 @@ assert(!/renderMarquee/.test(script) && !/marquee/.test(html) && !/marquee/.test
     'The scrolling backdrop was hidden in every phase: it must be gone, not hidden');
 
 /* --- Le tableau de bord de la soirée -------------------------------------- */
-assert(/LA PARTIE EN COURS/.test(html) && /ENSUITE/.test(html) && /COMMANDE OUVERTE/.test(html)
+assert(/LAN EN COURS · AU PROGRAMME/.test(html) && /ENSUITE/.test(html) && /COMMANDE OUVERTE/.test(html)
     && /ACTIONS RAPIDES/.test(html) && /À VALIDER/.test(html),
     'The active LAN dashboard must answer the four questions of the evening');
 assert(/function renderBoardReview/.test(script) && /isGm \? \(purchase\.userName/.test(script),
@@ -400,7 +399,7 @@ assert(rules.includes("newData.child('delta').val() >= 0"),
 // un droit implicite de suppression de tout le journal.
 const xpRules = JSON.parse(rules).rules.lan.xp;
 assert.equal(xpRules['.write'], false, 'XP parent must not bypass award protection');
-assert(xpRules.awards.$award_id['.write'].includes("(!data.exists() && root.child('lan/roles').child(auth.uid).val() === 'gamemaster')"),
+assert(xpRules.awards.$award_id['.write'].includes("(!data.exists() && root.child('lan/access/members').child(auth.uid).val() === 'gamemaster')"),
     'Gamemasters may create awards; rewriting a starting credit remains admin-only');
 
 /* --- Les sondages ---------------------------------------------------------

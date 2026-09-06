@@ -50,6 +50,7 @@ const createMobileState = () => ({
 });
 const state = createMobileState();
 const mobileSession = LanRuntime.createSessionScope();
+const mobileHistory = LanHistory.create({db,session:mobileSession});
 
 /* Brouillon de vote : le vote en cours de saisie vit ici et non dans la base,
    sinon la moindre mise à jour temps réel effacerait ce que le joueur tape. */
@@ -69,7 +70,8 @@ function resetMobileVoteDraft(user) {
 }
 let currentScreen = 'soiree';
 /* Notre entrée dans /status : une par session ouverte, pas une par joueur. */
-let myConnectionRef = null;
+let myPresence = null;
+    let myConnectionRef = null;
 let myConnectionKey = null;
 let firebaseConnected = false;
 /* La LAN terminée, on amène le joueur au bilan une seule fois : ensuite il
@@ -98,17 +100,7 @@ const DEFAULT_THUMB = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/s
 const $ = (id) => document.getElementById(id);
 
 function showToast(message, type = 'success') {
-    const box = $('m-toasts');
-    if (!box) return;
-    const el = document.createElement('div');
-    el.className = `m-toast ${type}`;
-    el.textContent = message;
-    box.appendChild(el);
-    setTimeout(() => el.classList.add('is-shown'), 10);
-    setTimeout(() => {
-        el.classList.remove('is-shown');
-        el.addEventListener('transitionend', () => el.remove());
-    }, 3600);
+    LanUI.toast(document.getElementById('m-toasts'), message, type, true);
 }
 
 function initials(name) {
@@ -171,15 +163,7 @@ function remaining(closesAt) {
     return `${Math.ceil(ms / 1000)} s`;
 }
 
-function timeAgo(ts) {
-    if (!ts) return '';
-    const min = Math.floor((Date.now() - ts) / 60000);
-    if (min < 1) return "à l'instant";
-    if (min < 60) return `il y a ${min} min`;
-    const h = Math.floor(min / 60);
-    if (h < 24) return `il y a ${h} h`;
-    return `il y a ${Math.floor(h / 24)} j`;
-}
+function timeAgo(ts){ return LanLocale.relative(ts); }
 
 function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -235,7 +219,7 @@ function persistThumbStore() {
 function thumbFor(gameName, imgEl) {
     const key = normalizeGameName(gameName);
     if (thumbCache.has(key)) {
-        imgEl.src = thumbCache.get(key);
+        imgEl.src = safeMediaUrl(thumbCache.get(key),DEFAULT_THUMB);
         return;
     }
     imgEl.src = DEFAULT_THUMB;
@@ -243,10 +227,10 @@ function thumbFor(gameName, imgEl) {
         thumbPending.get(key).then(url => { if (url) imgEl.src = url; });
         return;
     }
-    const promise = fetch(`/api/get-game-image?name=${encodeURIComponent(key)}&v=2`)
+    const promise = LanApi.fetch(`/api/get-game-image?name=${encodeURIComponent(key)}&v=2`)
         .then(res => (res.ok ? res.json() : null))
         .then(data => {
-            const url = data && data.imageUrl;
+            const url = safeMediaUrl(data && data.imageUrl);
             if (url) {
                 thumbCache.set(key, url);
                 persistThumbStore();
@@ -266,7 +250,7 @@ function gameDetails(gameName) {
     const key = normalizeGameName(gameName);
     const cached = detailsCache.get(key);
     if (cached && cached.expiresAt > Date.now()) return cached.promise;
-    const promise = fetch(`/api/game-details?name=${encodeURIComponent(key)}`)
+    const promise = LanApi.fetch(`/api/game-details?name=${encodeURIComponent(key)}`)
         .then(res => (res.ok ? res.json() : null))
         .catch(() => null);
     detailsCache.set(key, { promise, expiresAt: Date.now() + GAME_PRICE_CLIENT_TTL });
@@ -281,7 +265,7 @@ function gameDeals(details, gameName) {
     const query = appId
         ? `appid=${encodeURIComponent(appId)}`
         : `title=${encodeURIComponent(gameName)}`;
-    const promise = fetch(`/api/game-deals?${query}`)
+    const promise = LanApi.fetch(`/api/game-deals?${query}`)
         .then(res => (res.ok ? res.json() : null))
         .catch(() => null);
     dealsCache.set(key, { promise, expiresAt: Date.now() + GAME_PRICE_CLIENT_TTL });
@@ -292,7 +276,7 @@ function gameDeals(details, gameName) {
    Navigation
    ========================================================================== */
 
-const TABS = ['soiree', 'jeux', 'boutique', 'cartes', 'plus'];
+const TABS = ['soiree', 'jeux', 'defis', 'cartes', 'plus'];
 
 const SCREEN_TITLES = {
     vote: 'Mon vote',
@@ -418,6 +402,7 @@ function goto(screen, options) {
     if (screen === 'hauts-faits') renderHautsFaits();
     if (screen === 'defis') renderDefis();
     mobileRenderer.reveal();
+    LanUI.enter(document.querySelector('.m-screen.is-active'));
     return true;
 }
 
@@ -525,10 +510,15 @@ function openSheet(heading, buildBody) {
     /* Une feuille réutilise toujours le même corps. Sans remise à zéro, une
        fiche longue pouvait se rouvrir au milieu de son contenu. */
     body.scrollTop = 0;
+    sheet.setAttribute('aria-label', heading || 'Détails');
+    sheet.__lanRelease = LanUI.dialog(sheet, { close: closeSheet });
+    if (body.querySelector('.m-tcard-solo')) LanCardEffects.controls(body.querySelector('.m-tcard-solo'));
 }
 
 function closeSheet() {
-    $('m-sheet').classList.remove('is-open', 'm-sheet--profile', 'm-sheet--trade');
+    const sheet = $('m-sheet');
+    sheet.classList.remove('is-open', 'm-sheet--profile', 'm-sheet--trade');
+    sheet.__lanRelease?.(); sheet.__lanRelease = null; LanCardEffects.stop();
 }
 
 /* ==========================================================================
@@ -538,6 +528,7 @@ function closeSheet() {
 let mobileAuthGeneration = 0;
 async function handleMobileAuth(user, { resume = false } = {}) {
     const generation = ++mobileAuthGeneration;
+    LanAccess.reset();
     resume = !!(resume && user && state.user && state.user.uid === user.uid);
     stopMobileSession({ reset: !resume });
     if (user) {
@@ -545,14 +536,16 @@ async function handleMobileAuth(user, { resume = false } = {}) {
         state.user = user;
         $('m-auth').style.display = 'none';
         $('m-app').style.display = 'flex';
+        $('m-content').style.visibility='hidden';
         const avatar = $('m-avatar');
-        avatar.src = user.photoURL || fallbackAvatar(user.displayName || user.email);
+        avatar.src = safeAvatarUrl(user.photoURL, fallbackAvatar(user.displayName || user.email));
         avatar.alt = user.displayName || '';
         $('m-plus-name').textContent = user.displayName || user.email;
         try {
             await user.getIdToken();
             if (generation !== mobileAuthGeneration || auth.currentUser?.uid !== user.uid) return;
             db.goOnline();
+            if (!await LanAccess.ensure(user,db) || generation !== mobileAuthGeneration || auth.currentUser?.uid !== user.uid) return;
             boot(user, { resume });
         } catch (error) { showToast('Connexion impossible : ' + error.message, 'error'); }
     } else {
@@ -619,17 +612,22 @@ $('m-logout').addEventListener('click', async () => {
    moindre message. On le dit désormais, une fois par chemin — une coupure les
    fait tous échouer d'un coup et répéter le même toast n'apprend rien. */
 const reportedDbErrors = new Set();
+let mobileInitialReads = new Set(), finishMobileInitial = null;
+function completeMobileRead(path){mobileInitialReads.delete(path);if(!mobileInitialReads.size)finishMobileInitial?.();}
 
 function watch(path, handler, onError) {
     const ref = db.ref(path);
+    mobileInitialReads.add(path);
     let previous;
     mobileSession.listen(ref, snapshot => {
         const value = snapshot.val(), signature = JSON.stringify(value);
         if (signature === previous) return;
         previous = signature;
         handler(value);
-        if (state.ready) mobileRenderer.invalidate(path.replace(/^\//, '').replace(/^lan\//, '').split('/')[0]);
+        completeMobileRead(path);
+        if (state.ready) mobileRenderer.invalidate((path.startsWith('lan/access/')?'roles':path.replace(/^\//, '').replace(/^lan\//, '').split('/')[0]));
     }, error => {
+        completeMobileRead(path);
         console.error('Lecture Firebase refusée :', path, error);
         if (onError) onError(error);
         if (reportedDbErrors.has(path)) return;
@@ -650,31 +648,20 @@ function watchConnection() {
     }, 10000);
 }
 
-function writeMyPresence(user) {
-    if (!myConnectionRef || !user) return;
-    myConnectionRef.onDisconnect().remove();
-    myConnectionRef.set({
-        state: 'online',
-        name: user.displayName || user.email,
-        photo: user.photoURL || null,
-        device: 'téléphone'
-    });
-}
+function writeMyPresence(){ return myPresence?.write(); }
 
 /* Un appareil resté sur une version antérieure efface /status/{uid} en entier
    en se fermant, emportant les sessions des autres appareils du même joueur.
    Si la nôtre a disparu alors qu'on est toujours connecté, on se réinscrit. */
-function reassertPresence() {
-    const user = auth.currentUser;
-    if (!user || !firebaseConnected || !myConnectionRef) return;
-    const node = state.status[user.uid];
-    if (node && node[myConnectionKey]) return;
-    if (node && typeof node.name === 'string') return;
-    writeMyPresence(user);
-}
+function reassertPresence(){ return myPresence?.reassert(state.status,firebaseConnected); }
 
 function boot(user, { resume = false } = {}) {
     mobileSession.start();
+    mobileSession.defer(()=>{generatedArtWatched.clear();for(const key of Object.keys(generatedArt))delete generatedArt[key];for(const key of Object.keys(generatedArtNames))delete generatedArtNames[key];});
+    state.ready=false;mobileInitialReads=new Set();finishMobileInitial=null;
+    $('m-content').style.visibility='hidden';$('m-content').setAttribute('aria-busy','true');
+    LanAccess.attach(mobileSession,db,user);
+    mobileSession.defer(() => { mobileBooster.close(false); LanUI.reset(); LanApi.reset(); LanFeatures.reset(); });
     LanPreparation.attach({button:$('m-preparation'),session:mobileSession,db,getContext:()=>({user:state.user,settings:state.settings,votes:state.votes,profiles:state.profiles,isAdmin:state.isAdmin}),toast:showToast});
     mobileSession.defer(() => mobileRenderer.stop());
     mobileSession.defer(() => steamRefresh.reset());
@@ -693,12 +680,8 @@ function boot(user, { resume = false } = {}) {
     achievementRevealQueued.clear();
     /* Une clé par session : le même joueur ouvre souvent le téléphone en plus
        du PC, et fermer l'un effaçait la présence de l'autre. */
-    myConnectionRef = db.ref('/status/' + user.uid).push();
-    myConnectionKey = myConnectionRef.key;
-    const connection = myConnectionRef;
-    mobileSession.defer(() => {
-        connection.remove().then(() => connection.onDisconnect().cancel()).catch(() => {});
-    });
+    myPresence = LanPresence.create({db,session:mobileSession,user,device:"téléphone"});
+        myConnectionRef = myPresence.ref; myConnectionKey = myPresence.key;
     watchConnection();
     mobileSession.listen(db.ref('.info/connected'), snap => {
         firebaseConnected = snap.val() === true;
@@ -750,7 +733,7 @@ function boot(user, { resume = false } = {}) {
             voteDraftDirty = false;
         }
     });
-    watch('lan/roles', value => {
+    watch('lan/access/members', value => {
         state.roles = value || {};
         const myRole = state.roles[user.uid];
         state.isAdmin = myRole === 'admin' || user.uid === ADMIN_UID;
@@ -783,9 +766,7 @@ function boot(user, { resume = false } = {}) {
         state.librariesStatus = 'error';
         renderLibraries();
     });
-    watch('lan/history', value => {
-        state.history = value || {};
-    });
+    mobileHistory.start(value => { state.history = value; mobileRenderer.invalidate('history'); },error=>showToast(error.message,'error'));
     watch('lan/xp', value => {
         state.xp = value || {};
         achievementXpReady = true;
@@ -800,12 +781,16 @@ function boot(user, { resume = false } = {}) {
 
     startTickEngine();
 
-    state.ready = true;
+    finishMobileInitial=mobileSession.guard(()=>{
+    finishMobileInitial=null;state.ready=true;
     /* Racine de l'historique de navigation : sans elle, le premier retour du
        téléphone quitterait l'application au lieu de revenir à Soirée. */
     if (!resume) goto('soiree', { fromHistory: true, silent: true });
     history.replaceState({ screen: currentScreen }, '');
     renderAll();
+    mobileSession.timeout(()=>{$('m-content').style.visibility='';$('m-content').removeAttribute('aria-busy');},0);
+    });
+    if(!mobileInitialReads.size)finishMobileInitial();
 
     /* Un seul minuteur pour toute la page : les comptes à rebours des sondages
        et des commandes se rafraîchissent ensemble. */
@@ -870,39 +855,7 @@ function refreshMobileTimeLabels() {
     });
 }
 
-function renderAll() {
-    // Réservé à l'initialisation explicite. Les snapshots utilisent mobileRenderer.
-    renderHeader();
-    renderPresence();
-    renderEditorialHome();
-    renderWhenWhere();
-    renderSealedTeaser();
-    renderSoiree();
-    renderPolls();
-    renderFood();
-    renderEvents();
-    renderKocktails();
-    renderBoutique();
-    if (currentScreen === 'hauts-faits') renderHautsFaits();
-    if (currentScreen === 'defis') renderDefis();
-    grantPendingAchievements();
-    renderCartes();
-    renderLibraries();
-    renderHistory();
-    renderAdmin();
-    renderPlus();
-    renderBadges();
-    renderLocks();
-    if (currentScreen === 'jeux') renderGames();
-    if (currentScreen === 'vote') renderVote();
-    if (state.settings.lanFinished) {
-        renderRecap();
-        if (!recapShown) {
-            recapShown = true;
-            goto('bilan');
-        }
-    }
-}
+function renderAll(){ mobileRenderer.invalidate('*'); mobileRenderer.reveal(); }
 
 function renderHeader() {
     /* Sur un écran interne, l'en-tête porte le titre de l'écran : on ne le
@@ -989,7 +942,7 @@ function renderPresence() {
 }
 
 function renderBadges() {
-    const unread = Object.values(state.notifs).filter(n => n && !n.read).length;
+    const unread = LanNotifications.unread(state.notifs);
     const badge = $('m-notif-badge');
     badge.style.display = unread ? 'grid' : 'none';
     badge.textContent = unread;
@@ -1012,6 +965,10 @@ function renderBadges() {
     const shopDot = $('m-tab-shop');
     shopDot.style.display = waiting ? 'grid' : 'none';
     shopDot.textContent = waiting;
+    const questWaiting = state.isGamemaster && screenAvailable('defis') ? pendingClaims(state.quests).length + proposedChallenges(state.quests).length : 0;
+    $('m-tab-defis').textContent = questWaiting;
+    $('m-tab-defis').style.display = questWaiting ? 'grid' : 'none';
+    $('m-wallet-compact').textContent = formatPoints(economyBalance(state.economy, state.user?.uid));
 }
 
 /* Grise ET désactive toutes les destinations qui n'appartiennent pas à la
@@ -1118,6 +1075,24 @@ function renderEditorialHome() {
     action.textContent = view.action[0];
     action.dataset.goto = view.action[1];
     action.disabled = !screenAvailable(view.action[1]);
+    $('m-editorial-defis').hidden = p !== 'lan';
+    const preparation=$('m-preparation');
+    if(preparation.parentElement!==hero)hero.appendChild(preparation);
+    preparation.hidden=p==='waiting';
+    preparation.textContent=p==='finished'?'Consulter mes préparatifs':'✓ Préparer ma LAN';
+    action.onclick=null;
+    if(p==='waiting'){
+        action.removeAttribute('data-goto'); action.textContent='Préparer ma LAN'; action.disabled=false;
+        action.classList.remove('is-locked'); action.setAttribute('aria-disabled','false'); delete action.dataset.lockReason;
+        action.onclick=()=>preparation.click();
+    }
+    let context=hero.querySelector('.lan-now-context');
+    if(!context){context=el('p','lan-now-context');hero.insertBefore(context,hero.querySelector('.lan-hero-actions'));}
+    if(p==='lan'){
+        const now=new Date(), today=currentDayKey(now,state.settings.lanTimeZone), minutes=nowNightMinutes(now,state.settings.lanTimeZone);
+        const running=buildAgenda(state.events,state.settings.lanDate||'').filter(day=>day.dayKey===today).flatMap(day=>day.events).filter(event=>event.order!==null&&event.order<=minutes).sort((a,b)=>b.order-a.order)[0];
+        context.textContent=running?'Au programme : '+(running.game||running.title)+(running.time?' · prévu à '+running.time:''):'Aucun créneau prévu pour le moment.';
+    }else context.textContent=schedule?[schedule.when,schedule.time,schedule.place].filter(Boolean).join(' · '):'Date à annoncer';
 }
 
 /* Quand & où : la seule question qui compte avant que la LAN démarre, donc
@@ -1277,7 +1252,7 @@ function renderSoiree() {
        tournoi de 20 h n'aide personne. */
     const days = evening ? agendaDays() : [];
     const total = flattenAgenda(days).length;
-    const next = evening ? nextEventInAgenda(days, new Date()) : null;
+    const next = evening ? nextEventInAgenda(days,new Date(),state.settings.lanTimeZone) : null;
     const nextBox = $('m-next-event');
     nextBox.innerHTML = '';
     if (next) {
@@ -1445,7 +1420,7 @@ function openGameSheet(gameName) {
             body.innerHTML = '';
             const hero = el('img', 'm-sheet__hero');
             hero.alt = '';
-            hero.src = (details && details.headerImage) || DEFAULT_THUMB;
+            hero.src = safeMediaUrl(details && details.headerImage,DEFAULT_THUMB);
             body.appendChild(hero);
             body.appendChild(el('h2', 'm-sheet__title', (details && details.name) || gameName));
 
@@ -2364,9 +2339,9 @@ function renderEvents() {
         return;
     }
 
-    const today = currentDayKey(now);
-    const nowOrder = nowNightMinutes(now);
-    const next = nextEventInAgenda(days, now);
+    const today = currentDayKey(now,state.settings.lanTimeZone);
+    const nowOrder = nowNightMinutes(now,state.settings.lanTimeZone);
+    const next = nextEventInAgenda(days,now,state.settings.lanTimeZone);
 
     days.forEach(day => {
         const section = el('div', 'm-section');
@@ -2383,7 +2358,7 @@ function renderEvents() {
                 markerPlaced = true;
             }
             section.appendChild(buildEventCard(evt, {
-                isPast: isEventPast(evt, now),
+                isPast: isEventPast(evt,now,state.settings.lanTimeZone),
                 isNext: !!next && next.id === evt.id
             }));
         });
@@ -2464,7 +2439,7 @@ $('m-event-new').addEventListener('click', () => {
                 rsvps: { [user.uid]: 'accepted' },
                 createdAt: firebase.database.ServerValue.TIMESTAMP
             };
-            db.ref('lan/events').push().set(newEvent)
+            Promise.resolve().then(()=>db.ref('lan/events').push().set(LanTime.eventPatch(newEvent,state.settings)))
                 .then(() => {
                     closeSheet();
                     showToast('Événement créé !', 'success');
@@ -2686,8 +2661,13 @@ function renderMobileGamepassStatus(needed) {
 let biblioQuery = '';
 
 function renderLibraries() {
+    LanUI.libraries(document.querySelector('[data-screen="biblio"]'),true);
     const libs = Object.entries(state.libraries).filter(([, lib]) => !!lib);
     const libraryStatus = state.librariesStatus;
+    let summary=$('m-library-summary');
+    if(!summary){summary=el('p','m-card__meta');summary.id='m-library-summary';$('m-biblio-search').insertAdjacentElement('afterend',summary);}
+    const stamp=Math.max(0,...libs.map(([,lib])=>Number(lib.updatedAt)||0));
+    summary.textContent=libs.length+' compte'+(libs.length>1?'s':'')+(stamp?' · Synchronisation du '+new Date(stamp).toLocaleString('fr-FR'):' · Synchronisation à faire');
     $('m-biblio-list').dataset.state = libraryStatus;
     if (libraryStatus === 'loading' || libraryStatus === 'error') {
         const message = libraryStatus === 'loading' ? 'Chargement des bibliothèques…' : 'Bibliothèques indisponibles. Reconnecte-toi pour réessayer.';
@@ -2716,13 +2696,14 @@ function renderLibraries() {
             const count = Array.isArray(lib.games) ? lib.games.length : 0;
             card.appendChild(el('p', 'm-card__meta', `${count} jeu${count > 1 ? 'x' : ''}${lib.addedByName ? ` · ajouté par ${lib.addedByName}` : ''}`));
 
+            card.appendChild(el('p', 'm-card__meta', lib.updatedAt ? 'Actualisée le '+new Date(lib.updatedAt).toLocaleDateString('fr-FR') : 'Actualisation à faire'));
             const gpWrap = el('label', 'm-check');
             const gp = document.createElement('input');
             gp.type = 'checkbox';
             gp.checked = !!lib.gamepass;
             gp.addEventListener('change', () => {
                 db.ref(`lan/steamLibraries/${id}/gamepass`).set(gp.checked)
-                    .catch(e => showToast('Erreur : ' + e.message, 'error'));
+                    .catch(e => { gp.checked=!!state.libraries[id]?.gamepass; LanUI.feedback(LanUI.localStatus(linked.parentElement,id),'Game Pass non enregistré : '+e.message,'error'); });
             });
             gpWrap.appendChild(gp);
             gpWrap.appendChild(el('span', null, 'Abonné au PC Game Pass'));
@@ -2733,20 +2714,22 @@ function renderLibraries() {
                 refresh.dataset.steamRefresh = id;
                 refresh.addEventListener('click', async () => {
                     const current = mobileSession.guard(() => true);
-                    refresh.disabled = true; refresh.textContent = 'Actualisation…';
-                    try { const changed = await steamRefresh.refresh(id, { force: true }); if (current()) showToast(changed ? 'Bibliothèque actualisée.' : 'Bibliothèque déjà à jour ou retirée.', 'success'); }
-                    catch (error) { if (current()) showToast(error.message, 'error'); }
-                    finally { refresh.disabled = false; refresh.textContent = 'Actualiser'; }
+                    const finish = LanUI.pending(refresh, 'Actualisation…');
+                    const feedback = LanUI.localStatus(linked.parentElement, id);
+                    LanUI.feedback(feedback, 'Actualisation de '+(lib.personaName || 'Steam')+'…', 'pending');
+                    try { const changed = await steamRefresh.refresh(id, { force: true }); if (current()) LanUI.feedback(feedback, changed ? 'Bibliothèque actualisée.' : 'Bibliothèque déjà à jour ou retirée.', 'success'); }
+                    catch (error) { if (current()) LanUI.feedback(feedback, error.message, 'error'); }
+                    finally { finish(); }
                 });
                 card.appendChild(refresh);
             }
 
             const del = el('button', 'm-btn m-btn--quiet m-btn--sm', 'Retirer cette bibliothèque');
-            del.addEventListener('click', () => {
+            del.addEventListener('click', () => confirmSheet('Retirer la bibliothèque de '+(lib.personaName || 'Steam')+' ?', 'Retirer', () => {
                 db.ref(`lan/steamLibraries/${id}`).remove()
                     .then(() => showToast('Bibliothèque retirée.', 'success'))
                     .catch(e => showToast('Erreur : ' + e.message, 'error'));
-            });
+            }, true));
             card.appendChild(del);
             linked.appendChild(card);
         });
@@ -2840,7 +2823,7 @@ $('m-steam-link').addEventListener('click', async () => {
     status.textContent = 'Récupération de la bibliothèque…';
     const sessionIsCurrent = mobileSession.guard(() => true);
     try {
-        const res = await fetch(`/api/steam-library?profile=${encodeURIComponent(profile)}&refresh=1`);
+        const res = await LanApi.fetch(`/api/steam-library?profile=${encodeURIComponent(profile)}&refresh=1`);
         const data = await res.json();
         if (!sessionIsCurrent()) return;
 
@@ -2927,12 +2910,12 @@ function renderHistory() {
             }
         }
 
-        card.appendChild(LanRuntime.archiveDetails(entry));
+        card.appendChild(LanRuntime.archiveDetails(entry,()=>mobileHistory.load(id)));
         if (state.isAdmin) {
             const del = el('button', 'm-btn m-btn--quiet m-btn--sm', 'Supprimer de l\'historique');
             del.addEventListener('click', () => {
                 confirmSheet('Supprimer cette LAN de l\'historique ?', 'Supprimer', () => {
-                    db.ref(`lan/history/${id}`).remove()
+                    mobileHistory.remove(id)
                         .then(() => showToast('Supprimé de l\'historique.', 'success'))
                         .catch(e => showToast('Erreur : ' + e.message, 'error'));
                 });
@@ -3278,7 +3261,7 @@ function renderAdmin() {
        cours, la mise à jour temps réel arrive pendant que l'admin tape. */
     document.querySelectorAll('[data-schedule]').forEach(input => {
         if (document.activeElement === input) return;
-        input.value = state.settings[input.dataset.schedule] || '';
+        input.value = state.settings[input.dataset.schedule] || (input.dataset.schedule==='lanTimeZone'?LanTime.defaultZone():'');
     });
 }
 
@@ -3295,7 +3278,7 @@ $('m-schedule-save').addEventListener('click', () => {
         return;
     }
 
-    db.ref('lan/settings').update(update)
+    Promise.resolve().then(()=>db.ref('lan/settings').update(LanTime.schedulePatch(update)))
         .then(() => showToast('Date et lieu annoncés à tout le monde.', 'success'))
         .catch(e => showToast('Erreur : ' + e.message, 'error'));
 });
@@ -3317,7 +3300,7 @@ $('m-role-assign').addEventListener('click', () => {
     const uid = $('m-role-user').value;
     const role = $('m-role-type').value;
     if (!uid) { showToast('Choisis un joueur.', 'error'); return; }
-    db.ref('lan/roles/' + uid).set(role)
+    LanAccess.request(auth.currentUser, {kind:'role',uid,role:role||'member'})
         .then(() => showToast('Rôle mis à jour !', 'success'))
         .catch(e => showToast('Erreur : ' + e.message, 'error'));
 });
@@ -3386,13 +3369,12 @@ async function startNewLan(newName) {
 
 $('m-btn-notifs').addEventListener('click', () => {
     openSheet('Notifications', (body) => {
-        const list = Object.entries(state.notifs)
-            .sort((a, b) => (b[1].timestamp || 0) - (a[1].timestamp || 0));
+        const list = LanNotifications.list(state.notifs);
         if (!list.length) {
             body.appendChild(emptyState('Aucune notification.'));
             return;
         }
-        list.slice(0, 20).forEach(([, notif]) => {
+        list.slice(0, 20).forEach(notif => {
             const row = el('div', 'm-notif');
             row.appendChild(el('p', `m-notif__msg${notif.read ? ' m-notif__msg--read' : ''}`, notif.message || ''));
             row.appendChild(el('span', 'm-notif__time', timeAgo(notif.timestamp)));
@@ -3401,10 +3383,7 @@ $('m-btn-notifs').addEventListener('click', () => {
 
         const user = auth.currentUser;
         if (user) {
-            const updates = {};
-            Object.keys(state.notifs).forEach(id => {
-                if (!state.notifs[id].read) updates[`${id}/read`] = true;
-            });
+            const updates = LanNotifications.readPatch(state.notifs);
             if (Object.keys(updates).length) {
                 db.ref(`lan/notifications/${user.uid}`).update(updates).catch(() => { });
             }
@@ -3416,7 +3395,7 @@ $('m-btn-notifs').addEventListener('click', () => {
    Bilan de fin de LAN
    ========================================================================== */
 
-function mobileRecapSnapshot() { return readLanArchive(state.history[state.settings.snapshotKey]).snapshot; }
+function mobileRecapSnapshot() { const entry=state.history[state.settings.snapshotKey]; if(entry?._summary)mobileHistory.load(state.settings.snapshotKey,{notify:true,pin:true}).catch(()=>{}); return readLanArchive(entry).snapshot; }
 function mobileRecapName(uid) { return mobileRecapSnapshot()?.participants?.[uid]?.name || playerName(uid); }
 function mobileRecapWinnerNames(uids) {
     const names = (uids || []).map(playerName);
@@ -3970,6 +3949,7 @@ function renderBoutique() {
     renderShopFeed();
 
     $('m-shop-new').style.display = state.isGamemaster ? 'block' : 'none';
+    LanUI.shop({ mobile: true, isGm: state.isGamemaster });
 }
 
 /* ---------- La barre d'expérience ----------
@@ -4071,6 +4051,7 @@ function buildBoosterCard(id, item, uid) {
     const buy = el('button', 'm-btn m-btn--solid m-btn--full',
         verdict.ok ? 'Acheter un booster' : verdict.why);
     buy.disabled = !verdict.ok;
+    buy.dataset.buyItem = id;
     buy.addEventListener('click', () => requestPurchase(id, item));
     card.appendChild(buy);
 
@@ -4231,7 +4212,7 @@ function renderMyPurchases() {
         const card = el('article', 'm-card');
         const top = el('div', 'm-card__top');
         top.appendChild(el('h3', 'm-card__title', p.itemName || 'Article'));
-        top.appendChild(el('span', 'm-chip', 'en attente'));
+        top.appendChild(el('span', 'm-chip', claim.status === 'pending' ? 'en attente' : claim.status === 'granted' ? 'validé' : 'refusé'));
         card.appendChild(top);
         card.appendChild(el('p', 'm-card__meta',
             formatPoints(p.price) + ' réservés' + (p.targetName ? ' · visé : ' + p.targetName : '')));
@@ -4336,6 +4317,7 @@ function buildShopCard(id, item, uid) {
         buy.textContent = verdict.why;
     }
     buy.disabled = !verdict.ok;
+    buy.dataset.buyItem = id;
     buy.addEventListener('click', () => requestPurchase(id, item));
     main.appendChild(buy);
 
@@ -4384,16 +4366,22 @@ function buyItem(itemId, item, quantity, targetUid, targetName) {
     const user = state.user;
     if (!user) return Promise.resolve();
     const count = Math.max(1, Math.min(50, Math.floor(Number(quantity) || 1)));
+    const buttons = [...document.querySelectorAll('[data-buy-item="'+CSS.escape(itemId)+'"]')];
+    if (document.activeElement?.matches('button')) buttons.push(document.activeElement);
+    const finishes = [...new Set(buttons)].map(button => LanUI.pending(button, 'Achat…'));
+    const feedback = LanUI.localStatus(document.querySelector('[data-screen="boutique"]'), 'purchase');
+    LanUI.feedback(feedback, 'Achat de '+(item.name || 'l’article')+' en cours…', 'pending');
     return LanRuntime.sendCommand(user, state.settings, 'buy', { itemId, quantity: count, expectedPrice: Number(item.price) || 0, targetUid: targetUid || null })
         .then(mobileSession.guard(result => {
             closeSheet();
             if (!LanRuntime.takeCommandFeedback(result)) return;
             if (isPackItem(item)) (result.purchaseIds || []).forEach(id => sealedQuietly.add(id));
-            showToast((item.name || 'Article') + (count > 1 ? ' ×' + count : '') + ' acheté.', 'success');
+            LanUI.feedback(feedback, (item.name || 'Article') + (count > 1 ? ' ×' + count : '') + ' acheté.', 'success');
             if (targetUid && targetUid !== user.uid) sendNotification(targetUid,
                 (user.displayName || 'Un joueur') + ' te joue « ' + (item.name || 'un handicap') + ' »', 'info');
         }))
-        .catch(mobileSession.guard(error => showToast('Erreur : ' + error.message, 'error')));
+        .catch(mobileSession.guard(error => LanUI.feedback(feedback, 'Achat refusé : ' + error.message, 'error')))
+    .finally(() => finishes.forEach(finish => finish()));
 }
 
 function requestPurchase(itemId, item) {
@@ -4676,8 +4664,8 @@ function renderMobileTcgSetSelector(uid) {
     select.value = mobileTcgArchiveKey;
     select.disabled = archives.length === 0;
     select.onchange = () => {
-        mobileTcgArchiveKey = select.value;
-        renderCartes();
+        const id=select.value; select.disabled=true;
+        (id?mobileHistory.load(id,{notify:true}):Promise.resolve()).then(()=>{mobileTcgArchiveKey=id;renderCartes();}).catch(error=>{select.disabled=false;showToast(error.message,"error");});
     };
 
     const hint = $('m-set-view-hint');
@@ -4715,9 +4703,9 @@ const generatedArtWatched = new Set();
 function ensureGeneratedArt(gameKey) {
     if (!gameKey || generatedArtWatched.has(gameKey)) return;
     generatedArtWatched.add(gameKey);
-    db.ref('lan/cardArt/' + gameKey).on('value', snapshot => {
+    mobileSession.listen(db.ref('lan/cardArt/' + gameKey), snapshot => {
         const node = snapshot.val();
-        const data = (node && node.data) || null;
+        const data = safeMediaUrl(node && node.data) || null;
         const changed = generatedArt[gameKey] !== data;
         generatedArt[gameKey] = data;
         generatedArtNames[gameKey] = (node && node.name) || '';
@@ -4739,9 +4727,8 @@ function ensureGeneratedArt(gameKey) {
    la grille : l'échange, la fiche et la révélation affichent la même carte. On
    repeint donc les images déjà à l'écran, où qu'elles soient. */
 function applyGeneratedArt(gameKey, data) {
-    if (!data) return;
-    document.querySelectorAll('img[data-art-key]').forEach(img => {
-        if (img.dataset.artKey === gameKey) img.src = data;
+        document.querySelectorAll('img[data-art-key]').forEach(img => {
+        if (img.dataset.artKey === gameKey) img.src = data || DEFAULT_THUMB;
     });
 }
 
@@ -4777,11 +4764,11 @@ function cardArtFor(card, imgEl) {
     }
 
     const known = cardImage(card, generatedArt);
-    if (known) { imgEl.src = known; return; }
+    if (known) { imgEl.src = safeMediaUrl(known,DEFAULT_THUMB); return; }
 
     const label = card.name || card.gameKey;
     const cached = thumbCache.get(normalizeGameName(label));
-    if (cached) { imgEl.src = cached; return; }
+    if (cached) { imgEl.src = safeMediaUrl(cached,DEFAULT_THUMB); return; }
 
     imgEl.src = DEFAULT_THUMB;
     imgEl.dataset.game = label;
@@ -4825,10 +4812,8 @@ function cardNode(card, options) {
     if (opts.onClick) {
         node.setAttribute('role', 'button');
         node.tabIndex = 0;
+        node.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); node.click(); } });
         node.addEventListener('click', (e) => {
-            /* Toucher une carte est un geste : c'est l'autre occasion valable
-               de demander le capteur à iOS. */
-            askTiltPermission();
             opts.onClick(e);
         });
     }
@@ -4995,7 +4980,7 @@ function renderMobileTcgSetAdmin() {
     })).sort((a, b) => b.timestamp - a.timestamp);
     const archived = tcgArchivedSets(state.history).map(entry => ({
         kind: 'archive', id: entry.id, name: entry.setName,
-        cards: Object.keys(((state.history[entry.id] || {}).tcgArchive || {}).setCards || {}).length,
+        cards: state.history[entry.id]?.tcgArchive?.cardCount ?? Object.keys(((state.history[entry.id] || {}).tcgArchive || {}).setCards || {}).length,
         current: false, timestamp: entry.timestamp
     }));
     const entries = live.concat(archived);
@@ -5026,7 +5011,7 @@ function deleteMobileTcgSet(entry) {
         confirmSheet(
             'Supprimer le set archivé « ' + entry.name + ' » ? La LAN, ses votes et son classement restent dans l’historique ; seules les cartes archivées disparaissent.',
             'Supprimer le set',
-            () => db.ref('lan/history/' + entry.id + '/tcgArchive').remove()
+            () => mobileHistory.remove(entry.id,true)
                 .then(() => {
                     if (mobileTcgArchiveKey === entry.id) mobileTcgArchiveKey = '';
                     showToast('Set archivé supprimé. L’historique de la LAN est conservé.', 'success');
@@ -5075,7 +5060,7 @@ function resolveVotedArt(pool, scores) {
     if (!missing.length) return Promise.resolve({});
 
     return Promise.all(missing.map(game =>
-        fetch('/api/get-game-image?name=' + encodeURIComponent(game.name) + '&fuzzy=1')
+        LanApi.fetch('/api/get-game-image?name=' + encodeURIComponent(game.name) + '&fuzzy=1')
             .then(res => (res.ok ? res.json() : null))
             .then(data => (data && data.appId ? [game.key, data.appId] : null))
             .catch(() => null)
@@ -5317,7 +5302,7 @@ function openSignatureArtSheet(setCards) {
             db.ref('lan/cardArt/' + key).once('value')
                 .then(snapshot => {
                     const node = snapshot.val();
-                    generatedArt[key] = (node && node.data) || null;
+                    generatedArt[key] = safeMediaUrl(node && node.data) || null;
                     generatedArtNames[key] = (node && node.name) || '';
                 })
                 .catch(() => { generatedArt[key] = null; })
@@ -5339,6 +5324,7 @@ function openSignatureArtSheet(setCards) {
 const ART_MAX_WIDTH = 1024;
 
 function shrinkImage(file) {
+    if(!file||!/^image\/(png|jpeg|gif|webp)$/.test(file.type)||file.size>12*1024*1024)return Promise.reject(new Error('Image PNG, JPEG, GIF ou WebP de 12 Mo maximum requise.'));
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onerror = () => reject(new Error('Fichier illisible'));
@@ -5346,7 +5332,8 @@ function shrinkImage(file) {
             const image = new Image();
             image.onerror = () => reject(new Error('Image illisible'));
             image.onload = () => {
-                const scale = Math.min(1, ART_MAX_WIDTH / (image.width || ART_MAX_WIDTH));
+                if(image.width*image.height>40000000){reject(new Error('Image trop grande. Réduis sa résolution.'));return;}
+                const scale = Math.min(1, ART_MAX_WIDTH / (image.width || ART_MAX_WIDTH),1536/(image.height||1536));
                 const canvas = document.createElement('canvas');
                 canvas.width = Math.round(image.width * scale);
                 canvas.height = Math.round(image.height * scale);
@@ -5444,8 +5431,7 @@ $('m-debug-pack').addEventListener('click', () => {
     const setId = tcgCurrentSetId(state.tcg);
     if (!user) return;
     if (!setId) { showToast('Crée d\'abord le set de la LAN.', 'error'); return; }
-    // Synchrone dans le geste : c'est la condition d'iOS pour le gyroscope.
-    askTiltPermission();
+    Sfx.wake();
 
     const ref = db.ref('lan/tcg/packs').push();
     ref.set({
@@ -5595,12 +5581,9 @@ function renderSealedTeaser() {
 
 /* ---------- L'ouverture ---------- */
 
-let revealQueue = [];
-let revealDone = [];
 /* Ce que le joueur possédait AVANT d'ouvrir : c'est ce qui distingue une
    nouvelle carte d'un double. Relevé avant l'écriture, parce qu'aussitôt le
    paquet marqué ouvert, le rejeu compte déjà ses cartes comme possédées. */
-let revealOwned = new Set();
 let opening = false;
 
 /* Ouvrir, c'est écrire l'horodatage d'ouverture puis jouer la révélation. Le
@@ -5610,10 +5593,6 @@ function openPack(pack) {
     if (opening) return;
     opening = true;
 
-    /* Ici et pas dans le .then() qui suit : iOS n'accorde le capteur que si la
-       demande part directement du geste de l'utilisateur. Passée l'écriture en
-       base, l'activation transitoire est perdue et la promesse est rejetée. */
-    askTiltPermission();
 
     const view = tcgSnapshot();
     const setCards = tcgSetCards(state.tcg, pack.setId);
@@ -5661,366 +5640,15 @@ function openPack(pack) {
    cartes une à une, puis la planche complète. On révèle du plus commun au plus
    rare, et le brillant en dernier à rareté égale — la tension doit monter,
    jamais retomber. */
-let revealPhase = 'pack';   // 'pack' → 'cards' → 'spread'
-let revealFlipping = false;
-/* Un toucher arrivé pendant le demi-tour n'est pas perdu, il est mis de côté :
-   quatorze cartes se tapotent au rythme du joueur, pas à celui de
-   l'animation. */
-let revealPending = false;
-
+const mobileBooster = LanBooster.create({
+    root: document.getElementById('m-reveal'), prefix: 'm-reveal-',
+    buildCard: cardNode, inspectCard: openCardSheet, onClose: renderCartes,
+    blocked: () => $('m-sheet').classList.contains('is-open') || !!document.querySelector('dialog[open]')
+});
 function startReveal(pack, cards, ownedBefore) {
-    revealQueue = cards.slice().sort((a, b) =>
-        rarityIndex(b.rarity) - rarityIndex(a.rarity)
-        || (a.foil ? 1 : 0) - (b.foil ? 1 : 0));
-    revealDone = [];
-    revealOwned = ownedBefore;
-    revealPhase = 'pack';
-    revealFlipping = false;
-    revealPending = false;
-
-    $('m-reveal-seal').textContent = 'Sceau ' + new Date(pack.sealedAt).toLocaleTimeString('fr-FR');
-
-    /* Le nom et l'illustration du booster ne viennent pas du paquet mais de la
-       soirée : un paquet créé pour un test ne doit pas s'appeler « test » aux
-       yeux de celui qui l'ouvre. */
-    const packArt = generatedArt[PACK_ART_KEY];
-    $('m-reveal-packname').textContent = packLabel(
-        { name: generatedArtNames[PACK_ART_KEY] }, state.settings.lanName);
-    $('m-reveal-wrap').classList.toggle('has-art', !!packArt);
-    if (packArt) $('m-reveal-packart').src = packArt;
-    $('m-reveal-flip').innerHTML = '';
-    $('m-reveal-spread').className = 'm-reveal__spread';
-    $('m-reveal-spread').innerHTML = '';
-    $('m-reveal-sparks').innerHTML = '';
-    $('m-reveal-pack').className = 'm-reveal__pack';
-    $('m-reveal-wrap').style.setProperty('--cut', '0');
-    $('m-reveal-hint').textContent = CUT_HINT;
-    cutFrom = null;
-    cutReached = 0;
-    $('m-reveal-mute').textContent = Sfx.isEnabled() ? '🔊' : '🔇';
-
-    const overlay = $('m-reveal');
-    overlay.className = 'm-reveal is-open is-pack';
-    paintRevealFoot();
+    mobileBooster.start(pack, cards, ownedBefore, { art: generatedArt[PACK_ART_KEY],
+        label: packLabel({ name: generatedArtNames[PACK_ART_KEY] }, state.settings.lanName) });
 }
-
-/* Les pastilles disent où on en est sans qu'on ait à lire un compteur, et se
-   colorent à la rareté déjà sortie : la planche se dessine au fur et à
-   mesure. */
-function paintRevealFoot() {
-    const dots = $('m-reveal-dots');
-    dots.innerHTML = '';
-    if (revealPhase !== 'cards') {
-        $('m-reveal-all').style.display = 'none';
-        $('m-reveal-next').textContent = revealPhase === 'pack'
-            ? 'Ouvrir' : 'Ranger dans ma collection';
-        return;
-    }
-
-    revealDone.concat(revealQueue).forEach((card, i) => {
-        const dot = el('span', 'm-reveal__dot');
-        if (i < revealDone.length) dot.classList.add('is-done', 'is-' + card.rarity);
-        dots.appendChild(dot);
-    });
-    $('m-reveal-all').style.display = revealQueue.length > 1 ? 'block' : 'none';
-    $('m-reveal-next').textContent = revealQueue.length ? 'Carte suivante' : 'Voir le paquet';
-}
-
-/* Ce que chaque rareté déclenche à la révélation. Tout ne secoue pas l'écran :
-   si la commune fait le même bruit que la prestige, plus rien ne compte. */
-const RARITY_FX = {
-    signature: { sparks: 30, rays: true,  shake: true,  flash: true },
-    common:   { sparks: 0,  rays: false, shake: false, flash: false },
-    uncommon: { sparks: 0,  rays: false, shake: false, flash: false },
-    rare:     { sparks: 8,  rays: false, shake: false, flash: false },
-    epic:     { sparks: 14, rays: true,  shake: true,  flash: true },
-    showcase: { sparks: 22, rays: true,  shake: true,  flash: true }
-};
-
-const SPARK_COLORS = {
-    signature: '#ffb066',
-    rare: '#b79dff',
-    epic: '#e6a2ff',
-    showcase: '#ffd76a'
-};
-
-/* Les éclats qui giclent du centre. Ils partent en couronne, avec assez de
-   désordre pour ne pas ressembler à une horloge. */
-function fireSparks(rarity, count) {
-    const box = $('m-reveal-sparks');
-    box.innerHTML = '';
-    if (!count || REDUCED_MOTION) return;
-
-    const color = SPARK_COLORS[rarity] || '#ffd76a';
-    for (let i = 0; i < count; i++) {
-        const angle = (i / count) * Math.PI * 2 + Math.random() * 0.5;
-        const distance = 90 + Math.random() * 130;
-        const spark = el('span', 'm-reveal__spark');
-        spark.style.setProperty('--sx', Math.cos(angle) * distance + 'px');
-        spark.style.setProperty('--sy', Math.sin(angle) * distance + 'px');
-        spark.style.setProperty('--spark', color);
-        spark.style.animationDelay = (Math.random() * 90) + 'ms';
-        box.appendChild(spark);
-    }
-    setTimeout(() => { box.innerHTML = ''; }, 1100);
-}
-
-/* Le retournement, sans preserve-3d : la carte pivote jusqu'à la tranche, on
-   échange son contenu à mi-parcours, puis elle revient. Deux animations
-   plates valent mieux qu'une scène 3D, qui se brouille avec les modes de
-   fusion du brillant sur certains Android. */
-function flipToCard(card, isNew) {
-    const flip = $('m-reveal-flip');
-    const burst = $('m-reveal-burst');
-    const rays = $('m-reveal-rays');
-    const overlay = $('m-reveal');
-    const fx = RARITY_FX[card.rarity] || RARITY_FX.common;
-
-    revealFlipping = true;
-    Sfx.flip();
-    flip.className = 'm-reveal__flip is-out';
-
-    setTimeout(() => {
-        const node = cardNode(card, { badge: isNew ? 'NOUVELLE' : 'double' });
-        node.classList.add('m-tcard--reveal');
-        flip.innerHTML = '';
-        flip.appendChild(node);
-        // Le retour est d'autant plus ample que la carte est rare.
-        flip.className = 'm-reveal__flip is-in is-' + card.rarity;
-
-        // L'éclat derrière la carte porte la couleur de sa rareté : on sait ce
-        // qu'on a sorti avant même d'avoir lu le nom.
-        burst.className = 'm-reveal__burst is-firing is-' + card.rarity;
-        void burst.offsetWidth;
-
-        rays.className = fx.rays ? 'm-reveal__rays is-firing is-' + card.rarity : 'm-reveal__rays';
-        if (fx.rays) void rays.offsetWidth;
-
-        fireSparks(card.rarity, fx.sparks);
-        Sfx.reveal(card.rarity);
-
-        overlay.classList.remove('is-shake', 'is-flash', 'is-flash-epic', 'is-flash-showcase');
-        void overlay.offsetWidth;
-        if (fx.shake && !REDUCED_MOTION) overlay.classList.add('is-shake');
-        if (fx.flash && !REDUCED_MOTION) overlay.classList.add('is-flash', 'is-flash-' + card.rarity);
-
-        /* Rendu dès que la carte est posée, sans attendre la fin du retour :
-           quatorze cartes, ça se tapote vite, et un verrou d'une demi-seconde
-           avalerait un clic sur deux. Seul le demi-tour aller est protégé,
-           parce que c'est là que le contenu s'échange. */
-        revealFlipping = false;
-        if (revealPending) { revealPending = false; revealNextCard(); }
-    }, 170);
-}
-
-function revealNextCard() {
-    if (!revealQueue.length) return;
-    if (revealFlipping) { revealPending = true; return; }
-    const card = revealQueue.shift();
-    const isNew = !revealOwned.has(card.gameKey);
-    revealOwned.add(card.gameKey);
-    revealDone.push(card);
-    flipToCard(card, isNew);
-
-    if (rarityIndex(card.rarity) <= rarityIndex('epic')) {
-        showToast(rarityMeta(card.rarity).label + ' ! ' + card.name, 'success');
-    }
-    paintRevealFoot();
-}
-
-/* La planche : les quatorze cartes d'un coup d'œil, dans l'ordre où on les a
-   sorties, avec ce que le paquet a vraiment apporté. */
-function showRevealSpread() {
-    revealPhase = 'spread';
-    const spread = $('m-reveal-spread');
-    spread.innerHTML = '';
-
-    const fresh = revealDone.filter((card, i) =>
-        revealDone.findIndex(other => other.gameKey === card.gameKey) === i).length;
-
-    revealDone.forEach((card, i) => {
-        const node = cardNode(card, { small: true, onClick: () => openCardSheet(card) });
-        node.style.animationDelay = (i * 35) + 'ms';
-        // Chaque carte se pose de travers, d'un côté ou de l'autre : une main
-        // qui étale des cartes ne les aligne pas au millimètre.
-        node.style.setProperty('--deal-tilt', ((i % 2 ? 1 : -1) * (3 + (i % 3))) + 'deg');
-        node.classList.add('m-tcard--dealt');
-        spread.appendChild(node);
-    });
-
-    const best = revealDone.slice().sort((a, b) => rarityIndex(a.rarity) - rarityIndex(b.rarity))[0];
-    $('m-reveal-seal').textContent = revealDone.length + ' cartes · '
-        + fresh + ' jeu' + (fresh > 1 ? 'x' : '') + ' différent' + (fresh > 1 ? 's' : '')
-        + (best ? ' · meilleure : ' + rarityMeta(best.rarity).label : '');
-
-    $('m-reveal').className = 'm-reveal is-open is-spread';
-    paintRevealFoot();
-}
-
-/* « Ranger dans ma collection » ne fait pas que fermer : les quatorze cartes se
-   rassemblent pour de bon. Chacune file vers le bas de l'écran en tournant,
-   d'après sa position réelle — c'est le geste de ramasser un paquet étalé sur
-   la table. */
-function gatherAndClose() {
-    const spread = $('m-reveal-spread');
-    const cards = Array.from(spread.querySelectorAll('.m-tcard'));
-
-    if (REDUCED_MOTION || !cards.length) { closeReveal(); return; }
-
-    const target = { x: window.innerWidth / 2, y: window.innerHeight - 40 };
-    cards.forEach((card, i) => {
-        const box = card.getBoundingClientRect();
-        card.style.setProperty('--gx', Math.round(target.x - (box.left + box.width / 2)) + 'px');
-        card.style.setProperty('--gy', Math.round(target.y - (box.top + box.height / 2)) + 'px');
-        card.style.setProperty('--gr', ((i % 2 ? 1 : -1) * (8 + i * 2)) + 'deg');
-        // Les dernières partent en premier : la pile se referme du bas.
-        card.style.animationDelay = ((cards.length - i) * 14) + 'ms';
-    });
-
-    spread.classList.add('is-gathering');
-    Sfx.gather();
-    setTimeout(closeReveal, 420 + cards.length * 14);
-}
-
-/* Le son se coupe et se retient : une LAN se joue souvent en vocal, et un
-   booster qui claque dans le micro de tout le monde n'amuse personne. */
-$('m-reveal-mute').addEventListener('click', () => {
-    const on = Sfx.toggle();
-    $('m-reveal-mute').textContent = on ? '🔊' : '🔇';
-    $('m-reveal-mute').setAttribute('aria-label', on ? 'Couper le son' : 'Remettre le son');
-});
-
-function closeReveal() {
-    $('m-reveal').className = 'm-reveal';
-    $('m-reveal-flip').innerHTML = '';
-    $('m-reveal-spread').className = 'm-reveal__spread';
-    $('m-reveal-spread').innerHTML = '';
-    $('m-reveal-sparks').innerHTML = '';
-    revealQueue = [];
-    revealDone = [];
-    renderAll();
-}
-
-/* Déchirer le paquet : on peut glisser le doigt dessus (la fente suit, et
-   au-delà de la moitié le paquet cède) ou simplement toucher. */
-function tearPack() {
-    if (revealPhase !== 'pack') return;
-    revealPhase = 'cards';
-    const pack = $('m-reveal-pack');
-    pack.classList.remove('is-tearing');
-    pack.classList.add('is-torn');
-    // L'entaille file jusqu'au bord : c'est elle qui déclenche tout le reste.
-    setCut(1);
-    Sfx.packOpen();
-    paintRevealFoot();
-
-    /* Le paquet reste à l'écran le temps de s'ouvrir en entier — la bande
-       s'envole, la lumière explose, les cartes montent. Basculer tout de suite
-       sur la scène des cartes masquerait le seul moment où l'on voit le paquet
-       céder, c'est-à-dire tout l'intérêt du geste. */
-    setTimeout(() => {
-        $('m-reveal').className = 'm-reveal is-open is-cards';
-        revealNextCard();
-    }, 560);
-}
-
-/* Un seul geste fait tout avancer : le paquet s'ouvre, les cartes défilent,
-   la planche s'affiche, la collection se range. C'est ce que fait le bouton du
-   bas — la scène et la barre d'espace font exactement la même chose, pour
-   qu'on puisse enchaîner les boosters sans jamais viser.
-
-   Le piège d'avant : la scène ne réagissait que s'il RESTAIT des cartes. Sur la
-   dernière, cliquer ne faisait plus rien et il fallait aller chercher le
-   bouton. On avançait quatorze fois d'un geste, puis on butait. */
-function advanceReveal() {
-    if (revealPhase === 'pack') { tearPack(); return; }
-    if (revealPhase === 'cards') {
-        if (revealQueue.length) revealNextCard();
-        else if (!revealFlipping) showRevealSpread();
-        return;
-    }
-    gatherAndClose();
-}
-
-$('m-reveal-next').addEventListener('click', advanceReveal);
-
-/* Toucher la scène avance aussi : on ne vise pas un bouton quatorze fois. */
-$('m-reveal-stage').addEventListener('click', advanceReveal);
-
-
-/* Le paquet entier d'un coup, pour qui a déjà ouvert dix boosters. */
-$('m-reveal-all').addEventListener('click', () => {
-    while (revealQueue.length) {
-        const card = revealQueue.shift();
-        revealOwned.add(card.gameKey);
-        revealDone.push(card);
-    }
-    revealFlipping = false;
-    revealPending = false;
-    showRevealSpread();
-});
-
-/* Le glissement qui déchire. On mesure la course du doigt sur la hauteur du
-   paquet : la fente s'ouvre en proportion, et passé 55 % l'emballage cède. Un
-   simple toucher (course quasi nulle) ouvre aussi — il ne faut pas obliger
-   quelqu'un à découvrir un geste pour ouvrir son booster. */
-/* Le glissement qui tranche. Le geste est LATÉRAL, comme sur un vrai paquet :
-   on entaille la bande du haut d'un bord à l'autre. La course est mesurée une
-   fois, au premier contact — relire la géométrie à chaque déplacement du doigt
-   forcerait un recalcul de mise en page par pixel parcouru. */
-let cutFrom = null;
-let cutSpan = 0;
-let cutReached = 0;
-
-const CUT_HINT = 'Glisse le doigt en travers';
-
-function setCut(value) {
-    cutReached = value;
-    $('m-reveal-wrap').style.setProperty('--cut', value.toFixed(3));
-}
-
-/* Le dernier cran sonore franchi. L'entaille craque par paliers plutôt qu'à
-   chaque pixel : c'est ce qui lui donne son grain de fermeture éclair, et ça
-   évite de lancer cinquante sons par glissement. */
-let cutHeard = 0;
-
-$('m-reveal-pack').addEventListener('pointerdown', (e) => {
-    if (revealPhase !== 'pack') return;
-    cutFrom = e.clientX;
-    cutHeard = 0;
-    // La largeur du paquet : trancher, c'est le traverser.
-    cutSpan = Math.max(60, $('m-reveal-wrap').getBoundingClientRect().width * 0.8);
-    $('m-reveal-pack').classList.add('is-tearing');
-    // Premier contact : c'est le geste qui autorise le son sur iOS.
-    Sfx.wake();
-});
-
-$('m-reveal-pack').addEventListener('pointermove', (e) => {
-    if (cutFrom === null) return;
-    // La valeur absolue : on tranche de gauche à droite ou l'inverse, peu importe.
-    const progress = Math.max(0, Math.min(1, Math.abs(e.clientX - cutFrom) / cutSpan));
-    setCut(progress);
-    if (progress - cutHeard >= 0.07) { cutHeard = progress; Sfx.cut(progress); }
-    $('m-reveal-hint').textContent = progress > 0.25 ? 'Encore…' : CUT_HINT;
-    if (progress >= 0.75) { cutFrom = null; tearPack(); }
-}, { passive: true });
-
-$('m-reveal-pack').addEventListener('pointerup', () => {
-    if (cutFrom === null) return;
-    cutFrom = null;
-    // Course trop courte : c'était un simple toucher, on ouvre quand même.
-    if (cutReached < 0.12) { tearPack(); return; }
-    // Relâché à mi-chemin : l'entaille se referme.
-    $('m-reveal-pack').classList.remove('is-tearing');
-    setCut(0);
-    $('m-reveal-hint').textContent = CUT_HINT;
-});
-
-$('m-reveal-pack').addEventListener('pointercancel', () => {
-    cutFrom = null;
-    $('m-reveal-pack').classList.remove('is-tearing');
-    setCut(0);
-});
 
 /* ==========================================================================
    LE BRILLANT VIVANT
@@ -6036,113 +5664,7 @@ $('m-reveal-pack').addEventListener('pointercancel', () => {
    3. Rien du tout : l'animation CSS par défaut prend le relais.
    ========================================================================== */
 
-const REDUCED_MOTION = window.matchMedia
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-/* Quelles cartes réagissent au pointeur : les brillantes partout, et la carte
-   mise en scène (révélation, fiche) même ordinaire — c'est là qu'on la
-   regarde vraiment. */
-const LIVE_CARD_SELECTOR = '.m-tcard.is-foil, .m-tcard--reveal, .m-tcard-solo .m-tcard';
-
-let liveCard = null;
-let livePointer = null;
-/* Un booléen posé AVANT la demande d'image, et levé dans le rappel : dans cet
-   ordre, le drapeau ne peut pas rester coincé à « en attente » et figer le
-   reflet pour le reste de la session. */
-let liveScheduled = false;
-
-function paintLiveCard() {
-    const card = liveCard;
-    const event = livePointer;
-    if (!card || !event) return;
-
-    const box = card.getBoundingClientRect();
-    if (!box.width || !box.height) return;
-
-    const x = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
-    const y = Math.min(1, Math.max(0, (event.clientY - box.top) / box.height));
-    const dx = x - 0.5;
-    const dy = y - 0.5;
-
-    card.style.setProperty('--px', (x * 100).toFixed(2) + '%');
-    card.style.setProperty('--py', (y * 100).toFixed(2) + '%');
-    card.style.setProperty('--pxn', dx.toFixed(3));
-    card.style.setProperty('--pyn', dy.toFixed(3));
-    card.style.setProperty('--pfc', Math.min(1, Math.hypot(dx, dy) * 2).toFixed(3));
-    card.style.setProperty('--rx', (dy * -12).toFixed(2) + 'deg');
-    card.style.setProperty('--ry', (dx * 12).toFixed(2) + 'deg');
-}
-
-function releaseLiveCard() {
-    if (!liveCard) return;
-    liveCard.classList.remove('is-live');
-    ['--px', '--py', '--pxn', '--pyn', '--pfc', '--rx', '--ry']
-        .forEach(name => liveCard.style.removeProperty(name));
-    liveCard = null;
-    livePointer = null;
-}
-
-/* Un seul écouteur pour toute la page, et un rendu par image : la grille peut
-   afficher cinquante cartes, et cinquante écouteurs qui écrivent du style à
-   chaque pixel parcouru feraient ramer le téléphone bien avant le PC. */
-document.addEventListener('pointermove', (e) => {
-    const card = e.target.closest ? e.target.closest(LIVE_CARD_SELECTOR) : null;
-    if (card !== liveCard) {
-        releaseLiveCard();
-        if (card) {
-            liveCard = card;
-            card.classList.add('is-live');
-        }
-    }
-    if (!liveCard) return;
-    livePointer = e;
-    if (liveScheduled) return;
-    liveScheduled = true;
-    requestAnimationFrame(() => { liveScheduled = false; paintLiveCard(); });
-}, { passive: true });
-
-/* Le doigt quitte l'écran : la carte se repose. Sans ça, elle resterait figée
-   en biais après un glissement sur téléphone. */
-document.addEventListener('pointerup', releaseLiveCard, { passive: true });
-document.addEventListener('pointercancel', releaseLiveCard, { passive: true });
-window.addEventListener('blur', releaseLiveCard);
-
-/* iOS exige que requestPermission() parte d'un geste de l'utilisateur, et la
-   promesse est rejetée si l'appel arrive après un await : il doit être
-   SYNCHRONE dans le gestionnaire de clic, jamais dans un .then(). D'où
-   l'appel en tête d'ouverture de paquet et au toucher d'une carte. */
-let tiltAsked = false;
-
-function askTiltPermission() {
-    if (tiltAsked || REDUCED_MOTION) return;
-    tiltAsked = true;
-    const api = window.DeviceOrientationEvent;
-    if (!api) return;
-    if (typeof api.requestPermission === 'function') {
-        api.requestPermission()
-            .then(result => { if (result === 'granted') listenToTilt(); })
-            .catch(() => { /* refusé : le brillant garde son animation */ });
-    } else {
-        // Android et les navigateurs de bureau n'ont rien à demander.
-        listenToTilt();
-    }
-}
-
-function listenToTilt() {
-    window.addEventListener('deviceorientation', (e) => {
-        /* On n'active le mode inclinaison qu'à la première mesure réelle. Un
-           téléphone sans gyroscope, ou un PC, émet des événements vides : les
-           prendre pour argent comptant figerait le brillant sur une position
-           morte au lieu de le laisser respirer. */
-        if (e.gamma === null || e.beta === null) return;
-        const x = Math.max(-0.5, Math.min(0.5, Number(e.gamma) / 90));
-        const y = Math.max(-0.5, Math.min(0.5, Number(e.beta) / 90));
-        const root = document.documentElement;
-        if (!root.classList.contains('has-tilt')) root.classList.add('has-tilt');
-        root.style.setProperty('--pxn', x.toFixed(3));
-        root.style.setProperty('--pyn', y.toFixed(3));
-    });
-}
+/* Reflets et capteur volontaire : card-effects.js, partagé avec le bureau. */
 
 /* ---------- La grille du set ---------- */
 
@@ -7298,6 +6820,7 @@ function renderDefis() {
     renderMobileExercisePanel();
     renderChallengeList();
     renderSuggestions();
+    LanUI.challenges({mobile:true,isGm:state.isGamemaster,waiting:pendingClaims(state.quests).length+proposedChallenges(state.quests).length,mine:claimsOf(state.quests,uid).length});
 }
 
 /* ---------- Ce que l'admin doit trancher ---------- */
@@ -7309,9 +6832,9 @@ function renderClaimsQueue() {
 
     if (!state.isGamemaster || !queue.length) { section.style.display = 'none'; return; }
     section.style.display = 'flex';
-    mount.innerHTML = '';
 
-    queue.forEach(claim => {
+
+    LanUI.rows(mount, queue, claim => {
         const card = el('article', 'm-card');
         const top = el('div', 'm-card__top');
         top.appendChild(el('h3', 'm-card__title', claim.title || 'Défi'));
@@ -7335,7 +6858,7 @@ function renderClaimsQueue() {
         no.addEventListener('click', () => resolveClaim(claim, 'refused'));
         card.appendChild(no);
 
-        mount.appendChild(card);
+        return card;
     });
 }
 
@@ -7350,9 +6873,13 @@ function renderClaimsQueue() {
 function resolveClaim(claim, status) {
     const user = state.user;
     if (!user) return;
+    const finish = LanUI.localAction($('m-claims-queue'), document.activeElement?.matches('button') ? document.activeElement : null);
+    const feedback = LanUI.localStatus(document.querySelector('[data-screen="defis"]'), 'claim-resolution');
+    LanUI.feedback(feedback, 'Traitement de « '+(claim.title || 'Défi')+' »…', 'pending');
     return LanRuntime.resolveClaim(db, claim.id, status, user, firebase.database.ServerValue.TIMESTAMP)
         .then(mobileSession.guard(result => {
-            if (result.replayed) { showToast('Déjà traité, aucun nouveau paiement.', 'success'); return; }
+            finish(true);
+        if (result.replayed) { LanUI.feedback(feedback, 'Déjà traité, aucun nouveau paiement.', 'success'); return; }
             if (claim.uid !== user.uid) {
                 db.ref('lan/notifications/' + claim.uid + '/' + user.uid + '__claim__' + claim.id).set({
                     message: '« ' + (claim.title || 'Défi') + ' » ' + (status === 'granted' ? 'validé !' : 'refusé.'),
@@ -7360,9 +6887,9 @@ function resolveClaim(claim, status) {
                     read: false, timestamp: firebase.database.ServerValue.TIMESTAMP, senderId: user.uid
                 }).catch(() => {});
             }
-            showToast(status === 'granted' ? 'Validé et payé.' : 'Refusé.', 'success');
+            LanUI.feedback(feedback, '« '+(claim.title || 'Défi')+' » : '+(status === 'granted' ? 'validé et payé.' : 'refusé.'), 'success');
         }))
-        .catch(mobileSession.guard(error => showToast('Erreur : ' + error.message, 'error')));
+        .catch(mobileSession.guard(error => { finish(false); LanUI.feedback(feedback, 'Validation refusée : '+error.message, 'error'); }));
 }
 
 /* ---------- Les propositions des joueurs ---------- */
@@ -7429,7 +6956,7 @@ function renderMyClaims() {
     const uid = state.user && state.user.uid;
     const section = $('m-myclaims-section');
     const mount = $('m-myclaims');
-    const mine = claimsOf(state.quests, uid).filter(c => c.status === 'pending');
+    const mine = claimsOf(state.quests, uid);
 
     if (!mine.length) { section.style.display = 'none'; return; }
     section.style.display = 'flex';
@@ -7439,7 +6966,7 @@ function renderMyClaims() {
         const card = el('article', 'm-card');
         const top = el('div', 'm-card__top');
         top.appendChild(el('h3', 'm-card__title', claim.title || 'Défi'));
-        top.appendChild(el('span', 'm-chip', 'en attente'));
+        top.appendChild(el('span', 'm-chip', claim.status === 'pending' ? 'en attente' : claim.status === 'granted' ? 'validé' : 'refusé'));
         card.appendChild(top);
         if (claim.note) card.appendChild(el('p', 'm-card__body', '« ' + claim.note + ' »'));
 
@@ -7449,7 +6976,8 @@ function renderMyClaims() {
                 .then(() => showToast('Réclamation retirée.', 'success'))
                 .catch(e => showToast('Erreur : ' + e.message, 'error'));
         });
-        card.appendChild(cancel);
+        if (claim.status === 'pending') card.appendChild(cancel);
+        if (claim.status === 'refused') card.appendChild(el('p', 'm-card__meta', 'Demande refusée. Tu peux reprendre le défi dans À relever si ses conditions le permettent.'));
         mount.appendChild(card);
     });
 }
@@ -7649,11 +7177,13 @@ function openClaimSheet(challenge) {
             'Vaut ' + formatPoints(challenge.zl) + ' et ' + (Number(challenge.xp) || 0) + ' XP.'));
 
         const note = el('textarea', 'm-input');
+        note.setAttribute('aria-label','Ta preuve ou ton récit');
         note.placeholder = 'Comment ça s\'est passé ? (facultatif)';
         body.appendChild(note);
 
         body.appendChild(el('p', 'm-label', 'Un témoin ?'));
         const witness = el('select', 'm-input');
+        witness.setAttribute('aria-label','Témoin du défi');
         const none = el('option', null, 'Personne');
         none.value = '';
         witness.appendChild(none);
@@ -7665,7 +7195,11 @@ function openClaimSheet(challenge) {
         body.appendChild(witness);
 
         const go = el('button', 'm-btn m-btn--solid m-btn--full', 'Envoyer à l\'admin');
+        const feedback = LanUI.localStatus(body, 'claim-submit');
         go.addEventListener('click', () => {
+            if (go.disabled) return;
+            const finish=LanUI.pending(go);
+            LanUI.feedback(feedback,'Envoi de ta demande…','pending');
             /* Le montant est FIGÉ dans la réclamation : si l'admin change le
                prix du défi demain, ce qui a été promis reste promis. */
             db.ref('lan/claims').push().set({
@@ -7684,9 +7218,10 @@ function openClaimSheet(challenge) {
             })
                 .then(() => {
                     closeSheet();
-                    showToast('Envoyé ! L\'admin tranchera.', 'success');
+                    LanUI.feedback(LanUI.localStatus(document.querySelector('[data-screen="defis"]'),'claim-submit'),'Demande envoyée. Retrouve-la dans Mes demandes.','success');
                 })
-                .catch(e => showToast('Erreur : ' + e.message, 'error'));
+                .catch(mobileSession.guard(e => LanUI.feedback(feedback,'Envoi refusé : '+e.message,'error')))
+                .finally(finish);
         });
         body.appendChild(go);
     });
@@ -7948,21 +7483,7 @@ attachSheetDrag();
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { closeSheet(); return; }
 
-    /* Ouvrir un booster au clavier : espace et entrée avancent d'un cran,
-       exactement comme le bouton. C'est ce qui permet d'en enchaîner dix sans
-       jamais lâcher la main. On ne s'en mêle que si la scène est ouverte, et
-       jamais pendant une saisie — sinon on ne pourrait plus taper d'espace. */
-    if (e.key !== ' ' && e.key !== 'Spacebar' && e.key !== 'Enter') return;
-    if (!$('m-reveal').classList.contains('is-open')) return;
-    const tag = (e.target && e.target.tagName) || '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-    /* Sur un bouton, la barre d'espace déclenche déjà le clic : réagir en plus
-       ferait avancer de deux cartes d'un coup. */
-    if (tag === 'BUTTON') return;
-
-    e.preventDefault();
-    advanceReveal();
 });
 
 loadThumbStore();

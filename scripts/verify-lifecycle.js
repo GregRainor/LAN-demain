@@ -8,7 +8,7 @@ process.env.LAN_COMMANDS_TEST='1';
 (async()=>{
  const a=await signInUser('cycle-admin'),b=await signInUser('cycle-second'),p=await signInUser('cycle-player');
  const actors=[{uid:a.uid,idToken:a.token},{uid:b.uid,idToken:b.token}],stores=[createStore(emulatorConfig()),createStore(emulatorConfig())];
- const fixture=makeLan({admin:a.uid,player:p.uid});fixture.lan.roles[b.uid]='admin';
+ const fixture=makeLan({admin:a.uid,player:p.uid});fixture.lan.access.members[b.uid]='admin';
  const seed=()=>databaseRequest('',{method:'PUT',data:fixture,owner:true});
  const cmd=(kind,operationId,payload={})=>({kind,operationId,payload,lanId:'g0-round'});
  const outcomes=[];

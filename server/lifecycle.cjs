@@ -68,6 +68,7 @@ async function closeLan(store, actor, lanId, {now,onStep}) {
         if(current?.snapshot?.revision===snapshot.revision) return {result:current};
         return {value:entry,result:entry};
     });
+    await store.update('lan/historyIndex',{[key]:require('../domain/history.js').summary(saved,key)});
     await onStep('snapshot');
     await store.transaction('lan/settings',current=>{
         if(currentId(current)!==lanId || current.reopenOperation || Number(current.closureRevision)!==Number(settings.closureRevision))fail('ROUND_CHANGED','Le cycle a changé pendant la clôture.');
@@ -77,8 +78,8 @@ async function closeLan(store, actor, lanId, {now,onStep}) {
     return saved;
 }
 async function executeLifecycle(store, actor, command, {adminUid='',now=()=>Date.now(),onStep=async()=>{}}={}) {
-    const role=await store.get('lan/roles/'+actor.uid);
-    if(role!=='admin' && actor.uid!==adminUid)fail('FORBIDDEN','Seul un admin change le cycle de la LAN.',403);
+    const role=await require('./access.cjs').requireMember(store,actor);
+    if(role!=='admin')fail('FORBIDDEN','Seul un admin change le cycle de la LAN.',403);
     const p=command.payload,op=actor.uid+'__'+command.operationId;
     const fingerprint=crypto.createHash('sha256').update(JSON.stringify(command)).digest('hex');
     const recorded=await store.get('lan/lifecycleOperations/'+op);

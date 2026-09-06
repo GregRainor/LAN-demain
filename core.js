@@ -181,7 +181,7 @@ const safeHttpUrl = (url, fallback = '#') => {
     if (typeof url !== 'string') return fallback;
     try {
         const parsed = new URL(url, window.location.origin);
-        return (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? parsed.href : fallback;
+        return !parsed.username && !parsed.password && (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? parsed.href : fallback;
     } catch (_e) {
         return fallback;
     }
@@ -221,9 +221,11 @@ const AVATAR_HOSTS = [
 
 const safeAvatarUrl = (url, fallback) => {
     if (typeof url !== 'string' || !url) return fallback;
-    if (url.slice(0, 11) === 'data:image/') return url;
+    if (url.length > 512000) return fallback;
+    if (/^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i.test(url)) return url;
     try {
         const parsed = new URL(url, window.location.origin);
+        if(parsed.username||parsed.password)return fallback;
         if (parsed.origin === window.location.origin) return parsed.href;
         if (parsed.protocol !== 'https:') return fallback;
         return AVATAR_HOSTS.indexOf(parsed.host) !== -1 ? parsed.href : fallback;
@@ -231,6 +233,8 @@ const safeAvatarUrl = (url, fallback) => {
         return fallback;
     }
 };
+
+function safeMediaUrl(url,fallback=''){if(typeof url!=='string'||url.length>4000000)return fallback;if(/^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i.test(url))return url;try{const parsed=new URL(url,window.location.origin);if(parsed.username||parsed.password)return fallback;if(parsed.origin===window.location.origin)return parsed.href;const allowed=['steamstatic.com','steamusercontent.com','wikimedia.org','googleusercontent.com'];return parsed.protocol==='https:'&&allowed.some(host=>parsed.hostname===host||parsed.hostname.endsWith('.'+host))?parsed.href:fallback;}catch{return fallback;}}
 
 function levenshtein(s1, s2) { s1 = s1.toLowerCase(); s2 = s2.toLowerCase(); const costs = []; for (let i = 0; i <= s1.length; i++) { let lastValue = i; for (let j = 0; j <= s2.length; j++) { if (i === 0) costs[j] = j; else if (j > 0) { let newValue = costs[j - 1]; if (s1.charAt(i - 1) !== s2.charAt(j - 1)) newValue = Math.min(Math.min(newValue, lastValue), costs[j]) + 1; costs[j - 1] = lastValue; lastValue = newValue; } } if (i > 0) costs[s2.length] = lastValue; } return costs[s2.length]; }
 
@@ -405,7 +409,8 @@ function nightMinutes(time) {
 }
 
 // Journée de programme en cours : avant 6 h, on est encore « hier soir ».
-function currentDayKey(now) {
+function currentDayKey(now, timeZone) {
+    if (typeof LanTime !== 'undefined') {const ref=now instanceof Date?now:new Date(),p=LanTime.parts(ref,timeZone),key=LanTime.day(ref,timeZone);return p.hour<DAY_START_HOUR?shiftDayKey(key,-1):key;}
     const reference = now instanceof Date ? new Date(now.getTime()) : new Date();
     if (reference.getHours() < DAY_START_HOUR) reference.setDate(reference.getDate() - 1);
     return toDayKey(reference);
@@ -478,7 +483,8 @@ function flattenAgenda(agenda) {
 /* Le prochain événement au sens de qui regarde l'écran : celui qui n'a pas
    encore commencé aujourd'hui, sinon le premier des jours suivants. Renvoie
    null quand tout est passé. */
-function nowNightMinutes(now) {
+function nowNightMinutes(now, timeZone) {
+    if(typeof LanTime!=='undefined')return nightMinutes(LanTime.clock(now instanceof Date?now:new Date(),timeZone));
     const reference = now instanceof Date ? now : new Date();
     const pad = (n) => String(n).padStart(2, '0');
     return nightMinutes(`${pad(reference.getHours())}:${pad(reference.getMinutes())}`);
@@ -487,20 +493,20 @@ function nowNightMinutes(now) {
 /* Un événement est passé quand sa journée l'est, ou quand son heure est
    dépassée aujourd'hui. Sans date connue on ne présume rien : il reste au
    programme plutôt que de disparaître silencieusement. */
-function isEventPast(evt, now) {
+function isEventPast(evt, now, timeZone) {
     const reference = now instanceof Date ? now : new Date();
     const dayKey = (evt && evt.dayKey) || '';
-    const distance = dayKey ? dayKeyDistance(currentDayKey(reference), dayKey) : null;
+    const distance = dayKey ? dayKeyDistance(currentDayKey(reference,timeZone), dayKey) : null;
     if (distance === null) return false;
     if (distance !== 0) return distance < 0;
     const order = evt.order !== undefined ? evt.order : nightMinutes(evt.time);
-    return order !== null && order < nowNightMinutes(reference);
+    return order !== null && order < nowNightMinutes(reference,timeZone);
 }
 
-function nextEventInAgenda(agenda, now) {
+function nextEventInAgenda(agenda, now, timeZone) {
     const reference = now instanceof Date ? now : new Date();
-    const today = currentDayKey(reference);
-    const nowMinutes = nowNightMinutes(reference);
+    const today = currentDayKey(reference,timeZone);
+    const nowMinutes = nowNightMinutes(reference,timeZone);
 
     for (const day of (agenda || [])) {
         // Sans date, impossible de dire si c'est passé : on ne l'annonce pas.
@@ -535,6 +541,7 @@ function formatDayLabel(dayKey, now) {
 const DEFAULT_LAN_HOUR = 18;
 
 function lanStartDate(settings) {
+    if(typeof LanTime!=='undefined' && settings?.lanDate){try{return LanTime.fromWall(settings.lanDate,settings.lanStartTime||'18:00',settings.lanTimeZone);}catch{return null;}}
     const date = parseDayKey(settings && settings.lanDate);
     if (!date) return null;
     const minutes = parseClock(settings && settings.lanStartTime);
@@ -577,13 +584,13 @@ function describeLanSchedule(settings, now) {
     }
 
     const lastKey = hasSpan ? endKey : startKey;
-    const distance = startKey ? dayKeyDistance(currentDayKey(reference), startKey) : null;
+    const distance = startKey ? dayKeyDistance(currentDayKey(reference,config.lanTimeZone), startKey) : null;
     const startsAt = lanStartDate(config);
 
     let countdown = '';
     let state = 'unknown';
     if (distance !== null) {
-        const untilEnd = dayKeyDistance(currentDayKey(reference), lastKey);
+        const untilEnd = dayKeyDistance(currentDayKey(reference,config.lanTimeZone), lastKey);
         if (distance > 1) {
             countdown = `Dans ${distance} jours`;
             state = 'upcoming';
@@ -669,8 +676,8 @@ function buildLanCalendarEvent(settings) {
         // L'admin annonce une date de fin, mais pas son heure. On place donc
         // la fin six heures après l'heure de départ SUR LE DERNIER JOUR : une
         // LAN du 28 au 30 reste bien un événement du 28 au 30, à 14 h–20 h.
-        const finalDay = parseDayKey(event.endKey);
-        finalDay.setHours(event.start.getHours(), event.start.getMinutes(), 0, 0);
+        const finalDay = typeof LanTime!=='undefined'?LanTime.fromWall(event.endKey,schedule.time,config.lanTimeZone):parseDayKey(event.endKey);
+        if(typeof LanTime==='undefined')finalDay.setHours(event.start.getHours(), event.start.getMinutes(), 0, 0);
         event.end = new Date(finalDay.getTime() + (6 * 60 * 60 * 1000));
     }
 
@@ -747,15 +754,15 @@ function buildLanIcs(settings) {
         'PRODID:-//LAN Demain//Programme//FR',
         'CALSCALE:GREGORIAN',
         'BEGIN:VEVENT',
-        `UID:lan-${event.startKey}-${Math.random().toString(36).slice(2, 10)}@lan-demain`,
-        `DTSTAMP:${icsDateTime(new Date())}`,
+        `UID:lan-${event.startKey}-${String(settings?.lanId||settings?.voteRoundId||'calendar').replace(/[^a-z0-9_-]/gi,'').slice(0,80)}@lan-demain`,
+        `DTSTAMP:${utcCalendarDateTime(new Date())}`,
         `SUMMARY:${icsEscape(event.title)}`,
         `DESCRIPTION:${icsEscape(event.description)}`
     ];
 
     if (!event.allDay) {
-        lines.push(`DTSTART:${icsDateTime(event.start)}`);
-        lines.push(`DTEND:${icsDateTime(event.end)}`);
+        lines.push(`DTSTART:${utcCalendarDateTime(event.start)}`);
+        lines.push(`DTEND:${utcCalendarDateTime(event.end)}`);
     } else {
         lines.push(`DTSTART;VALUE=DATE:${compactCalendarDay(event.startKey)}`);
         lines.push(`DTEND;VALUE=DATE:${compactCalendarDay(event.exclusiveEndKey)}`);

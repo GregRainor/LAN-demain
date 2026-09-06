@@ -1,10 +1,14 @@
+import quota from '../server/quota.cjs';
+import access from '../server/access.cjs';
+import locale from '../server/locale.cjs';
 import backend from '../server/commands.cjs';
 import firebaseRest from '../server/firebase-rest.cjs';
 import { guard } from './_guard.js';
 
 export function createCommandHandler({ configFactory = firebaseRest.productionConfig, originGuard = guard } = {}) {
 return async function handler(req, res) {
-    res.setHeader('Cache-Control', 'no-store');
+    locale.localizeResponse(req,res);
+        res.setHeader('Cache-Control','no-store');
     if (req.method !== 'POST') return res.status(405).json({ error: 'Utilisez POST.' });
     if (originGuard(req, res, { strict: true })) return;
     if (Number(req.headers['content-length']) > 8192) return res.status(413).json({ error: 'Commande trop volumineuse.' });
@@ -17,7 +21,10 @@ return async function handler(req, res) {
         const config = configFactory();
         const match = /^Bearer (.+)$/.exec(req.headers.authorization || '');
         const actor = await firebaseRest.verifyIdentity(config, match?.[1]);
-        const result = await backend.executeCommand(firebaseRest.createStore(config), actor, command, { adminUid: process.env.ADMIN_UID || '' });
+        const store=firebaseRest.createStore(config);
+        await access.requireMember(store,actor);
+        await quota.consumeQuota(store,actor.uid,1,{bucket:'commands',userLimit:600,globalLimit:6000});
+        const result = await backend.executeCommand(store, actor, command, { adminUid: process.env.ADMIN_UID || '' });
         return res.status(200).json(result);
     } catch (error) {
         const known = error instanceof backend.CommandError;

@@ -14,7 +14,9 @@ const ITAD = 'https://api.isthereanydeal.com';
 // Prix en euros et boutiques disponibles en France
 const COUNTRY = 'FR';
 
-import { guard } from './_guard.js';
+import { integrationGuard } from './_guard.js';
+import http from '../server/http.cjs';
+const fetch = http.boundedFetch;
 
 function decodeSteamText(value) {
     return String(value || '')
@@ -136,7 +138,7 @@ function sendSuccess(response, { lookup = null, entry = null, steamResult = null
 
 export default async function handler(request, response) {
     // Consomme ITAD_API_KEY : origine + rate-limit
-    if (guard(request, response, { limit: 100, strict: true })) return;
+    if (await integrationGuard(request, response, { weight: 4 })) return;
 
     const { appid, title } = request.query;
 
@@ -209,7 +211,7 @@ export default async function handler(request, response) {
 
         return sendSuccess(response, { lookup, entry, steamResult, title });
     } catch (error) {
-        console.error('Erreur interne du serveur:', error);
+        console.error('Integration request failed');
         const steamResult = await steamPromise;
         if (steamResult) return sendSuccess(response, { steamResult, title, itadUnavailable: true });
         return response.status(500).json({ error: 'Erreur interne du serveur' });

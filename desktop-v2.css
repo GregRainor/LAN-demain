@@ -3000,27 +3000,8 @@ body.desktop-authenticated #app-container.desktop-os *::after {
 .shop-item.is-locked.desktop-scroll-item { --desktop-reveal-opacity: 0.5; }
 .tcard.is-missing.desktop-scroll-item { --desktop-reveal-opacity: 0.42; }
 
-/* Challenges: catalogue on the left, decisions and ideas on the right. */
-
-#lan-defis.active {
-    display: grid !important;
-    grid-template-columns: minmax(0, 1.75fr) minmax(290px, 0.65fr);
-    gap: 15px;
-    align-content: start;
-}
-
-#lan-defis.active > .subview-title { grid-column: 1 / -1; }
-#lan-defis.active > #claims-panel,
-#lan-defis.active > #proposals-panel,
-#lan-defis.active > #myclaims-panel { grid-column: 2; }
-
-#lan-defis.active > .luxury-panel:nth-last-child(2) {
-    grid-column: 1;
-    grid-row: 2 / span 4;
-    margin: 0 !important;
-}
-
-#lan-defis.active > .luxury-panel:last-child { grid-column: 2; margin: 0 !important; }
+/* Défis : les vues À relever / Mes demandes / À valider déplacent leurs vrais panneaux. */
+#lan-defis.active { display: block !important; }
 
 #challenge-list {
     display: block;

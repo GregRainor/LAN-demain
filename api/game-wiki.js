@@ -11,7 +11,7 @@ const CACHE_HEADER = 'public, s-maxage=86400, stale-while-revalidate=604800';
 // vers l'API action (w/api.php) : sans lui, la recherche échoue en production.
 const WIKI_HEADERS = {
     'accept': 'application/json',
-    'user-agent': 'LANDemain/1.0 (https://lan-demain.vercel.app)'
+    'user-agent': 'LANDemain/1.0 (self-hosted LAN manager; https://github.com/GregRainor/LAN-demain)'
 };
 
 // Les titres Wikipédia commencent par une majuscule : « fortnite » ne résout pas.
@@ -39,11 +39,13 @@ async function searchTitle(lang, query, hint) {
     return data?.query?.search?.[0]?.title || null;
 }
 
-import { guard } from './_guard.js';
+import { integrationGuard } from './_guard.js';
+import http from '../server/http.cjs';
+const fetch = http.boundedFetch;
 
 export default async function handler(request, response) {
-    // Endpoint public (API Wikipédia, sans clé) : contrôle d'origine seul.
-    if (guard(request, response)) return;
+    // Member-only integration: shared quota and instance kill switch.
+    if (await integrationGuard(request, response, { weight: 4 })) return;
 
     const { name } = request.query;
 
@@ -94,7 +96,7 @@ export default async function handler(request, response) {
         });
 
     } catch (error) {
-        console.error('Erreur interne du serveur:', error);
+        console.error('Integration request failed');
         return response.status(500).json({ error: 'Erreur interne du serveur' });
     }
 }
