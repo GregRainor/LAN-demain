@@ -246,6 +246,9 @@ const baseline = process.env.LAN_G1_BASELINE === '1';
                     assert.equal(paused.appIntervals.length, 0);
                     await session.page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
                     await session.page.waitForFunction(count => window.__g0Subscriptions().length === count, first.listeners.length);
+                    // Registered listeners can precede the first data delivery after pageshow.
+                    // Disconnect only after the resumed UI has actually finished loading.
+                    if (mode === 'mobile') await session.page.waitForFunction(() => state.ready && getComputedStyle(document.getElementById('m-content')).visibility === 'visible');
                     const resumed = await session.sample();
                     assert.equal(resumed.appIntervals.length, first.appIntervals.length);
                     // Exercise the real logout button while RTDB is offline.
