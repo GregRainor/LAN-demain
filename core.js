@@ -148,12 +148,14 @@ function newLanResetUpdates(newRoundId, newName) {
         'cocktails/orders': null,
         polls: null,
         foodRuns: null,
-        steamLibraries: null,
         installed: null,
         'economy/ledger': null,
         'economy/ticks': null,
         'economy/purchases': null,
         'economy/duels': null,
+        'economy/commands': null,
+        'economy/frozenAt': null,
+        'tcg/frozenAt': null,
         claims: null,
         'settings/isVotingOpen': true,
         'settings/isLanActive': false,
@@ -1866,7 +1868,9 @@ function tcgArchiveSnapshot(tcg) {
             rarity: card.rarity || 'common',
             appId: card.appId || '',
             foil: card.foil === true,
-            owner: card.owner
+            owner: card.owner,
+            mintedBy: card.mintedBy || null, mintedAt: card.mintedAt || null,
+            setId: card.setId || setId, provenance: card.provenance || card.history || card.lineage || null
         }));
 
     return {
@@ -2011,7 +2015,6 @@ function lanRecapHighlights(economy, tcg, uids, quests, since) {
         let rank = 0;
         return rows
             .map(row => ({ uid: row.uid, value: Number(row[metric]) || 0 }))
-            .filter(row => row.value > 0)
             .sort((a, b) => b.value - a.value)
             .map((row, index) => {
                 if (row.value !== previous) rank = index + 1;
@@ -2042,7 +2045,7 @@ function lanRecapHighlights(economy, tcg, uids, quests, since) {
         ? openedPacks(tcgNode).filter(pack => !pack.setId || pack.setId === setId)
         : [];
     const board = set
-        ? tcgLeaderboard(set.cards || {}, currentCards, Array.from(players))
+        ? Array.from(players).map(uid => ({uid, ...setProgress(set.cards || {}, currentCards, uid)})).sort((a,b) => b.owned-a.owned || b.foils-a.foils)
         : [];
     let previousCollectionScore = null;
     let collectionRank = 0;
@@ -2060,7 +2063,7 @@ function lanRecapHighlights(economy, tcg, uids, quests, since) {
         };
     });
     let collector = null;
-    if (board.length) {
+    if (board.length && board[0].owned > 0) {
         const best = board[0];
         collector = {
             uids: board
@@ -2185,7 +2188,7 @@ function unsealedPurchases(economy, tcg, uid) {
         .filter(purchase => purchase.uid === uid
             && purchase.status === 'granted'
             && Math.max(Number(purchase.resolvedAt) || 0, Number(purchase.ts) || 0) > resetAt
-            && isPackItem(catalog[purchase.itemId])
+            && (purchase.itemKind === 'pack' || isPackItem(catalog[purchase.itemId]))
             && !packs[purchase.id])
         .sort((a, b) => (a.ts || 0) - (b.ts || 0));
 }
@@ -2835,15 +2838,11 @@ function lanTitles(data, uids) {
     const counters = {};
     (uids || []).forEach(uid => { counters[uid] = playerCounters(data, uid); });
 
-    return LAN_TITLES.map(title => {
-        let bestUid = null;
-        let best = 0;
-        (uids || []).forEach(uid => {
-            const value = Number(counters[uid][title.metric]) || 0;
-            if (value > best) { best = value; bestUid = uid; }
-        });
-        return bestUid ? { title: title, uid: bestUid, value: best } : null;
-    }).filter(Boolean);
+    return LAN_TITLES.flatMap(title => {
+        const best = Math.max(0, ...(uids || []).map(uid => Number(counters[uid][title.metric]) || 0));
+        return best > 0 ? (uids || []).filter(uid => Number(counters[uid][title.metric]) === best)
+            .map(uid => ({ title, uid, value: best })) : [];
+    });
 }
 
 function unlockedProfileTitles(data, uid) {
@@ -3532,3 +3531,63 @@ function missingStarterChallenges(node) {
                 && Number(current.challenge.maxPerLan) > 0;
         });
 }
+
+
+/* Cycle commun. Les booléens historiques restent lisibles par les anciens
+   écrans ; seul le serveur change désormais la phase réelle. */
+function lanPhase(settings, votes) {
+    const s = settings || {};
+    if (s.phase === 'archived') return 'archived';
+    if (s.lanFinished) return 'recap';
+    if (s.isLanActive) return 'active';
+    if (s.isVotingOpen) return 'votes';
+    if (s.phase === 'ready' || voterIds(votes || {}, s).length) return 'ready';
+    return 'preparation';
+}
+function lanPhaseFlags(phase) {
+    if (!['preparation','votes','ready','active','recap','archived'].includes(phase)) throw new Error('Phase inconnue.');
+    return { phase, isVotingOpen: phase === 'votes', isLanActive: phase === 'active', lanFinished: phase === 'recap' || phase === 'archived' };
+}
+function snapshotParticipants(lan) {
+    const ids = new Set([...Object.keys(lan.users || {}), ...Object.keys(lan.votes || {})]);
+    Object.values(lan.economy?.purchases || {}).forEach(row => { if (row?.uid) ids.add(row.uid); });
+    Object.values(lan.claims || {}).forEach(row => { if (row?.uid) ids.add(row.uid); });
+    Object.values(lan.economy?.ledger || {}).forEach(row => { if (row?.uid) ids.add(row.uid); });
+    Object.values(lan.xp?.awards || {}).forEach(row => { if (row?.uid) ids.add(row.uid); });
+    tcgCards(lan.tcg || {}).forEach(card => { if (card.owner) ids.add(card.owner); if (card.mintedBy) ids.add(card.mintedBy); });
+    return Object.fromEntries([...ids].sort().map(uid => [uid, { uid, name: lan.users?.[uid]?.name || lan.votes?.[uid]?.name || 'Joueur non enregistré' }]));
+}
+function buildLanSnapshot(lan, closedAt, revision = 1) {
+    const settings = { ...(lan.settings || {}), ...lanPhaseFlags('recap'), lanClosing: false, lanClosedAt: closedAt };
+    const lanId = String(settings.lanId || settings.voteRoundId || 'legacy-current');
+    const participants = snapshotParticipants(lan), uids = Object.keys(participants);
+    const quests = { challenges: lan.challenges || {}, claims: lan.claims || {}, suggestions: lan.suggestions || {} };
+    const highlights = lanRecapHighlights(lan.economy || {}, lan.tcg || {}, uids, quests, 0);
+    const xp = { awards: lan.xp?.awards || {}, totals: Object.fromEntries(uids.map(uid => [uid, xpTotal(lan.xp,uid)])) };
+    const snapshot = {
+        schemaVersion: 2, lanId, revision, closedAt, participants,
+        settings, timeZone: settings.lanTimeZone || null,
+        gameRanking: calculateScores(lan.votes || {},settings),
+        votes: lan.votes || {}, economy: lan.economy || {}, quests, xp,
+        tcg: lan.tcg || {}, cards: tcgCards(lan.tcg || {}),
+        events: lan.events || {}, cocktails: lan.cocktails || {},
+        polls: lan.polls || {}, foodRuns: lan.foodRuns || {},
+        checklist: lan.checklists?.[lanId] || null, highlights
+    };
+    return JSON.parse(JSON.stringify(snapshot));
+}
+function readLanArchive(entry) {
+    if (entry?.snapshot?.schemaVersion === 2) {
+        const saved = entry.snapshot;
+        const snapshot = { ...saved };
+        for (const key of ['participants','settings','votes','economy','quests','xp','tcg','events','cocktails','polls','foodRuns']) snapshot[key] = saved[key] || {};
+        snapshot.cards = Array.isArray(saved.cards) ? saved.cards : Object.values(saved.cards || {});
+        snapshot.gameRanking = Array.isArray(saved.gameRanking) ? saved.gameRanking : Object.values(saved.gameRanking || {});
+        snapshot.highlights = { ...(saved.highlights || {}), rankings: { earned: [], spent: [], challenges: [], collection: [], ...(saved.highlights?.rankings || {}) } };
+        return { recorded: true, snapshot };
+    }
+    return { recorded: false, snapshot: null, missingLabel: 'Non enregistré' };
+}
+
+// Même logique métier dans les commandes serveur, sans dépendance navigateur.
+if (typeof module !== "undefined" && module.exports) module.exports = { economyBalance, availablePoints, itemStockLeft, isInventoryCatalogItem, tcgReplay, tradeStillValid, tcgTrades, tcgArchiveSnapshot, lanRecapHighlights, newLanResetUpdates, voteHistoryKey, lanPhase, lanPhaseFlags, buildLanSnapshot, readLanArchive, snapshotParticipants, voterIds, attendanceAwardId, XP, xpTotal, lanTitles, closureAchievements, achievementAwardId, isXpAwardRevoked };

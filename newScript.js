@@ -49,16 +49,17 @@ function showToast(message, type = 'success') {
    et rien n'indiquait pourquoi. C'est ce qui a laissé l'application morte sur
    certains navigateurs sans que personne puisse la diagnostiquer. */
 const reportedDbErrors = new Set();
-const activeValueWatches = [];
+const desktopSession = LanRuntime.createSessionScope();
 let connectionWatchTimer = null;
 
-function watchValue(ref, handler) {
+function watchValue(ref, handler, onFailure) {
     const onError = (error) => {
         const path = String(ref);
         console.error('Lecture Firebase refusée :', path, error);
         // Une déconnexion retire le jeton avant que Firebase ait fini de vider
         // sa file. Ces refus sont attendus et ne concernent plus l'utilisateur.
         if (!auth.currentUser) return;
+        if (onFailure) onFailure(error);
         // Un seul message par type d'erreur : une coupure fait échouer les
         // douze listeners d'un coup, et douze toasts identiques n'apprennent
         // rien de plus que le premier.
@@ -67,13 +68,19 @@ function watchValue(ref, handler) {
         reportedDbErrors.add(errorKey);
         showToast(`Base de données inaccessible (${error.code || 'erreur'}).`, 'error');
     };
-    ref.on('value', handler, onError);
-    activeValueWatches.push({ ref, handler });
+    let previous;
+    desktopSession.listen(ref, snapshot => {
+        const signature = JSON.stringify(snapshot.val());
+        if (signature === previous) return;
+        previous = signature;
+        handler(snapshot);
+    }, onError);
     return ref;
 }
 
 function stopValueWatches() {
-    activeValueWatches.splice(0).forEach(({ ref, handler }) => ref.off('value', handler));
+    desktopSession.stop();
+    db.goOffline();
     reportedDbErrors.clear();
     if (connectionWatchTimer) clearTimeout(connectionWatchTimer);
     connectionWatchTimer = null;
@@ -85,7 +92,7 @@ function stopValueWatches() {
 function watchConnection(connectedRef, isConnected) {
     let announced = false;
     if (connectionWatchTimer) clearTimeout(connectionWatchTimer);
-    connectionWatchTimer = setTimeout(() => {
+    connectionWatchTimer = desktopSession.timeout(() => {
         if (announced || isConnected()) return;
         announced = true;
         console.error('Aucune connexion à la Realtime Database après 10 s.');
@@ -146,6 +153,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let myConnectionKey = null;
     let firebaseConnected = false;
     let appInitialized = false;
+    let desktopUserId = null;
     let isEditing = false;
     let agendaMinuteTimer = null;
     let tickTimer = null;
@@ -258,20 +266,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function desktopPhase() {
-        if (globalSettings.lanFinished && !globalSettings.isLanActive) return 'finished';
-        if (globalSettings.isLanActive) return 'active';
-
-        const hasVotes = voterIds(globalVotes, globalSettings).length > 0;
-        const hasAnnouncement = !!(globalSettings.lanDate || globalSettings.lanPlace);
-        if (!hasAnnouncement && !hasVotes) return 'idle';
-        return globalSettings.isVotingOpen ? 'voting' : 'locked';
+        return ({preparation:'idle', votes:'voting', ready:'locked', active:'active', recap:'finished', archived:'finished'})[lanPhase(globalSettings, globalVotes)];
     }
 
     function desktopData() {
         return {
             economy: globalEconomy,
             tcg: globalTcg,
-            cards: tcgCards(globalTcg),
+            cards: tcgView().cards,
             xp: globalXp,
             history: globalHistory,
             votes: globalVotes,
@@ -398,8 +400,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const bars = document.getElementById('desktop-level-bars');
         if (bars) {
             const filled = Math.max(0, Math.min(10, Math.round(level.ratio * 10)));
-            bars.innerHTML = Array.from({ length: 10 }, (_, index) =>
-                `<i class="${index < filled ? 'is-filled' : ''}"></i>`).join('');
+            if (!bars.children.length) for (let index = 0; index < 10; index++) bars.appendChild(document.createElement('i'));
+            [...bars.children].forEach((bar, index) => bar.classList.toggle('is-filled', index < filled));
         }
 
         const wallet = document.getElementById('desktop-wallet-value');
@@ -518,6 +520,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function activateDesktopSubview(targetId) {
+        requestAnimationFrame(() => desktopRenderer.reveal());
+        if (targetId === 'lan-library' && Object.values(groupLibraries).some(lib => lib && lib.gamepass)) loadGamepassCatalog();
         const phase = desktopPhase();
         const votingProgramme = phase === 'voting' && targetId === 'lan-calendar';
         const adminPreview = phase !== 'active' && !votingProgramme && !!window.currentUserIsAdmin;
@@ -531,6 +535,7 @@ document.addEventListener('DOMContentLoaded', () => {
         desktopPreviewSubview = adminPreview || finishedCollection ? targetId : '';
         if (adminPreview || finishedCollection) {
             updateVotingUIState();
+            desktopRenderer.reveal();
             if (targetId === 'lan-tcg') renderCollection();
             return;
         }
@@ -635,11 +640,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 await db.ref('lan/settings').update({
                     lanDate: date,
                     lanStartTime: time,
-                    lanPlace: place,
-                    isVotingOpen: true,
-                    isLanActive: false,
-                    lanFinished: false
+                    lanPlace: place
                 });
+                await LanRuntime.sendCommand(auth.currentUser, globalSettings, 'set-phase', { phase: 'votes' });
                 showToast('La prochaine LAN est annoncée, les votes sont ouverts.', 'success');
             } catch (error) {
                 showToast('Impossible d’annoncer la LAN : ' + error.message, 'error');
@@ -681,9 +684,33 @@ document.addEventListener('DOMContentLoaded', () => {
             && globalSettings.lanFinished !== true;
     }
 
-    auth.onAuthStateChanged(user => {
+    let desktopAuthGeneration = 0;
+    async function handleDesktopAuth(user, { resume = false } = {}) {
+        const generation = ++desktopAuthGeneration;
+        resume = !!(resume && user && desktopUserId === user.uid);
+        desktopUserId = user ? user.uid : null;
         if (user) {
             stopValueWatches();
+            try { await user.getIdToken(); }
+            catch (error) { showToast('Connexion impossible : ' + error.message, 'error'); return; }
+            if (generation !== desktopAuthGeneration || auth.currentUser?.uid !== user.uid) return;
+            db.goOnline();
+            desktopSession.start();
+            LanPreparation.attach({button:document.getElementById('desktop-preparation'),session:desktopSession,db,getContext:()=>({user:auth.currentUser,settings:globalSettings,votes:globalVotes,profiles:globalProfiles,isAdmin:window.currentUserIsAdmin}),toast:showToast});
+            firebaseConnected = false;
+            appInitialized = false;
+            window.currentUserIsMixologist = false;
+            window.currentUserIsGamemaster = false;
+            groupLibraries = {};
+            groupLibrariesStatus = 'loading';
+            desktopSession.defer(() => steamRefresh.reset());
+            desktopSession.interval(() => { if (!document.hidden) steamRefresh.ensure(); }, 3600000);
+            desktopSession.defer(gamepassService.subscribe(desktopSession.guard(renderGroupLibrary)));
+            desktopSession.on(document, 'visibilitychange', () => {
+                if (!document.hidden) steamRefresh.ensure();
+                if (!document.hidden && Object.values(groupLibraries).some(lib => lib && lib.gamepass)) loadGamepassCatalog();
+            });
+            startLiveCounters();
             if (agendaMinuteTimer) clearInterval(agendaMinuteTimer);
             document.body.classList.add('desktop-authenticated');
             authContainer.style.display = 'none';
@@ -691,7 +718,7 @@ document.addEventListener('DOMContentLoaded', () => {
             userNameSpan.textContent = user.displayName || user.email;
             userAvatarImg.src = safeAvatarUrl(user.photoURL,
                 initialsAvatar(user.displayName || user.email || 'Joueur'));
-            resetVoteEditor(user.uid);
+            if (!resume) resetVoteEditor(user.uid);
             initializeApp(user);
         } else {
             stopValueWatches();
@@ -710,7 +737,19 @@ document.addEventListener('DOMContentLoaded', () => {
             document.body.classList.remove('desktop-authenticated');
             authContainer.style.display = 'block';
             appContainer.style.display = 'none';
+            groupLibraries = {};
+            groupLibrariesStatus = 'loading';
+            myConnectionRef = null;
+            myConnectionKey = null;
+            window.currentUserIsAdmin = false;
+            window.currentUserIsGamemaster = false;
+            window.currentUserIsMixologist = false;
         }
+    }
+    auth.onAuthStateChanged(handleDesktopAuth);
+    window.addEventListener('pagehide', stopValueWatches);
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) handleDesktopAuth(auth.currentUser, { resume: true });
     });
 
     googleLoginBtn.addEventListener('click', () => {
@@ -736,12 +775,10 @@ document.addEventListener('DOMContentLoaded', () => {
         // On ne retire que cette session : le téléphone du même joueur, s'il est
         // ouvert, reste connecté.
         try {
-            if (myConnectionRef) {
-                await myConnectionRef.remove();
-                myConnectionRef = null;
-            } else if (user) {
-                await db.ref('/status/' + user.uid).remove();
-            }
+            // Le retrait de présence est lancé sans attendre le réseau :
+            // le joueur doit aussi pouvoir se déconnecter hors ligne.
+            stopValueWatches();
+            myConnectionRef = null;
         } catch (error) {
             console.debug('Présence déjà retirée :', error);
         } finally {
@@ -1723,7 +1760,23 @@ document.addEventListener('DOMContentLoaded', () => {
         closeAchievementReveal();
     });
 
+    const desktopRenderer = LanRuntime.createRenderer();
+    const desktopRenderMounts = {
+        renderDefis: ['lan-defis'], renderCollection: ['lan-tcg'], renderBoutique: ['lan-boutique'],
+        renderGroupLibrary: ['lan-library'], renderWaitingClosed: ['view-waiting-closed'],
+        renderBoard: ['lan-dashboard'], renderFoodRuns: ['lan-food'],
+        renderPolls: ['lan-polls', 'polls-voting-mount', 'dashboard-polls-panel']
+    };
+    function queueDesktopRender(render, ...args) {
+        const name = render.name, mounts = desktopRenderMounts[name];
+        desktopRenderer.add(name, [name], () => render(...args), () => !!auth.currentUser
+            && (!mounts || mounts.some(id => { const node = document.getElementById(id); return node && node.offsetParent !== null; })));
+        desktopRenderer.invalidate(name);
+    }
+
     function initializeApp(user) {
+        desktopSession.defer(() => desktopRenderer.stop());
+        tcgViewCache = null;
         achievementProfilesReady = false;
         achievementXpReady = false;
         achievementRevealQueue = [];
@@ -1760,9 +1813,9 @@ document.addEventListener('DOMContentLoaded', () => {
             updateVotingUIState();
             // Le poste « frapper le set » n'apparaît qu'au maître du jeu : le
             // rôle arrive après le premier rendu, il faut redessiner.
-            renderBoutique();
-            renderCollection();
-            renderDesktopShell();
+            queueDesktopRender(renderBoutique);
+            queueDesktopRender(renderCollection);
+            queueDesktopRender(renderDesktopShell);
             if (openProfileUid && document.getElementById('player-votes-modal')?.style.display === 'flex') {
                 renderPlayerProfileHead(openProfileUid, openProfileName || playerLabel(openProfileUid));
             }
@@ -1772,6 +1825,10 @@ document.addEventListener('DOMContentLoaded', () => {
         // et sur le téléphone, et fermer l'un ne doit pas déclarer l'autre parti.
         myConnectionRef = db.ref('/status/' + user.uid).push();
         myConnectionKey = myConnectionRef.key;
+        const connection = myConnectionRef;
+        desktopSession.defer(() => {
+            connection.remove().then(() => connection.onDisconnect().cancel()).catch(() => {});
+        });
         const connectedRef = db.ref('.info/connected');
 
         watchValue(connectedRef, (snap) => {
@@ -1791,11 +1848,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     lastSeen: Date.now()
                 }).catch(() => { /* profil non critique : le vote passe avant */ });
                 profileRef.child('name').once('value')
-                    .then(snap => {
+                    .then(desktopSession.guard(snap => {
                         if (!snap.exists() || !snap.val()) {
                             profileRef.child('name').set(user.displayName || user.email || '');
                         }
-                    })
+                    }))
                     .catch(() => { /* profil non critique */ });
             }
         });
@@ -1811,16 +1868,16 @@ document.addEventListener('DOMContentLoaded', () => {
         watchValue(db.ref('/status'), snapshot => {
             globalUsers = snapshot.val() || {};
             reassertPresence();
-            renderActiveUsers();
-            refreshRecapIfVisible();
+            queueDesktopRender(renderActiveUsers);
+            queueDesktopRender(refreshRecapIfVisible);
         });
 
         watchValue(db.ref('lan/users'), snapshot => {
             globalProfiles = snapshot.val() || {};
             achievementProfilesReady = true;
-            renderActiveUsers();
+            queueDesktopRender(renderActiveUsers);
             queuePendingAchievementReveals();
-            refreshRecapIfVisible();
+            queueDesktopRender(refreshRecapIfVisible);
             if (openProfileUid && document.getElementById('player-votes-modal')?.style.display === 'flex') {
                 renderPlayerProfileHead(openProfileUid, openProfileName || playerLabel(openProfileUid));
             }
@@ -1829,23 +1886,26 @@ document.addEventListener('DOMContentLoaded', () => {
         watchValue(eventsRef, (snapshot) => {
             const eventsData = snapshot.val() || {};
             window._latestEventsData = eventsData;
-            renderEvents(eventsData);
-            renderAgenda();
-            renderWaitingClosed();
-            renderBoard();
+            queueDesktopRender(renderEvents, eventsData);
+            queueDesktopRender(renderAgenda);
+            queueDesktopRender(renderWaitingClosed);
+            queueDesktopRender(renderBoard);
             checkEventReminders(eventsData, user);
-            refreshRecapIfVisible();
+            queueDesktopRender(refreshRecapIfVisible);
         });
 
         // Une minute suffit : rappels, compte à rebours et repère « maintenant »
         // du programme se rafraîchissent ensemble.
         if (agendaMinuteTimer) clearInterval(agendaMinuteTimer);
-        agendaMinuteTimer = setInterval(() => {
+        agendaMinuteTimer = desktopSession.interval(() => {
             if (auth.currentUser) {
-                renderWhenWhere();
-                renderAgenda();
-                renderWaitingClosed();
-                renderBoard();
+                const schedule = describeLanSchedule(globalSettings, new Date());
+                document.querySelectorAll('.when-where__countdown').forEach(node => {
+                    const label = (schedule && schedule.countdown) || '';
+                    if (node.textContent !== label) node.textContent = label;
+                });
+                if (waitingViewIsVisible()) renderWaitingCountdown();
+                refreshAgendaTime();
             }
             if (window._latestEventsData && auth.currentUser) {
                 checkEventReminders(window._latestEventsData, auth.currentUser);
@@ -1855,51 +1915,49 @@ document.addEventListener('DOMContentLoaded', () => {
         watchValue(cocktailsRef, (snapshot) => {
             const cocktailsData = snapshot.val() || {};
             window._latestCocktailsData = cocktailsData;
-            renderCocktails(cocktailsData, user);
-            renderCocktailSummary(cocktailsData);
-            renderBoard();
-            refreshRecapIfVisible();
+            queueDesktopRender(renderCocktails, cocktailsData, user);
+            queueDesktopRender(renderCocktailSummary, cocktailsData);
+            queueDesktopRender(renderBoard);
+            queueDesktopRender(refreshRecapIfVisible);
         });
 
         watchValue(db.ref('lan/economy'), (snapshot) => {
             globalEconomy = snapshot.val() || {};
-            renderBoutique();
-            renderBoard();
+            queueDesktopRender(renderBoutique);
+            queueDesktopRender(renderBoard);
             // Une demande de booster validée devient un paquet scellé : le
             // rejeu des cartes en dépend, donc on l'invalide aussi.
-            tcgViewCache = null;
             sealBoughtPacks();
-            renderCollection();
-            renderDesktopShell();
-            refreshRecapIfVisible();
+            queueDesktopRender(renderDesktopShell);
+            queueDesktopRender(refreshRecapIfVisible);
         });
 
         watchValue(db.ref('lan/challenges'), (snapshot) => {
             globalQuests.challenges = snapshot.val() || {};
-            renderDefis();
-            renderDesktopShell();
+            queueDesktopRender(renderDefis);
+            queueDesktopRender(renderDesktopShell);
         });
         watchValue(db.ref('lan/claims'), (snapshot) => {
             globalQuests.claims = snapshot.val() || {};
-            renderDefis();
-            renderBoard();
-            renderDesktopShell();
+            queueDesktopRender(renderDefis);
+            queueDesktopRender(renderBoard);
+            queueDesktopRender(renderDesktopShell);
         });
         watchValue(db.ref('lan/suggestions'), (snapshot) => {
             globalQuests.suggestions = snapshot.val() || {};
-            renderDefis();
-            renderDesktopShell();
+            queueDesktopRender(renderDefis);
+            queueDesktopRender(renderDesktopShell);
         });
 
         watchValue(db.ref('lan/xp'), (snapshot) => {
             globalXp = snapshot.val() || {};
             achievementXpReady = true;
-            renderBoutique();
+            queueDesktopRender(renderBoutique);
             grantPendingAchievements();
-            renderDesktopShell();
+            queueDesktopRender(renderDesktopShell);
             // Le panneau d'attribution reflète le journal : il doit suivre.
-            renderAchievementPlayerOptions();
-            renderAchievementAdmin();
+            queueDesktopRender(renderAchievementPlayerOptions);
+            queueDesktopRender(renderAchievementAdmin);
             queuePendingAchievementReveals();
         });
 
@@ -1907,9 +1965,9 @@ document.addEventListener('DOMContentLoaded', () => {
            trois soirées, et une soirée est une entrée d'historique. */
         watchValue(db.ref('lan/history'), (snapshot) => {
             globalHistory = snapshot.val() || {};
-            renderCollection();
-            renderDesktopShell();
-            refreshRecapIfVisible();
+            queueDesktopRender(renderCollection);
+            queueDesktopRender(renderDesktopShell);
+            queueDesktopRender(refreshRecapIfVisible);
         });
         startTickEngine();
 
@@ -1917,31 +1975,33 @@ document.addEventListener('DOMContentLoaded', () => {
             globalTcg = snapshot.val() || {};
             tcgViewCache = null;
             sealBoughtPacks();
-            renderCollection();
-            renderDesktopShell();
+            queueDesktopRender(renderCollection);
+            queueDesktopRender(renderDesktopShell);
         });
 
         watchValue(notificationsRef, (snapshot) => {
-            renderNotifications(snapshot.val() || {}, user);
+            queueDesktopRender(renderNotifications, snapshot.val() || {}, user);
         });
 
         // Bibliothèques Steam, indexées par compte Steam. Le catalogue Game Pass
         // n'est téléchargé que si au moins une personne est marquée abonnée.
         watchValue(db.ref('lan/steamLibraries'), (snapshot) => {
             groupLibraries = snapshot.val() || {};
+            steamRefresh.ensure();
             const needsGamepass = Object.values(groupLibraries).some(l => l.gamepass);
-            if (needsGamepass && !gamepassCatalog) {
-                loadGamepassCatalog().then(renderGroupLibrary);
-            } else {
-                renderGroupLibrary();
-            }
-            renderWaitingClosed();
+            groupLibrariesStatus = Object.keys(groupLibraries).length ? 'ready' : 'empty';
+            if (needsGamepass) loadGamepassCatalog();
+            queueDesktopRender(renderGroupLibrary);
+            queueDesktopRender(renderWaitingClosed);
+        }, () => {
+            groupLibrariesStatus = 'error';
+            queueDesktopRender(renderGroupLibrary);
         });
 
         // Ce que chacun a déjà installé, pour la checklist d'avant-soirée.
-        watchValue(db.ref('lan/installed'), (snapshot) => {
+        watchValue(db.ref('lan/checklists'), (snapshot) => {
             globalInstalled = snapshot.val() || {};
-            renderWaitingClosed();
+            queueDesktopRender(renderWaitingClosed);
         });
 
         // Sondages
@@ -1949,16 +2009,16 @@ document.addEventListener('DOMContentLoaded', () => {
             globalPolls = snapshot.val() || {};
             announceNewPolls();
             handlePollClosures();
-            renderPolls();
-            refreshRecapIfVisible();
+            queueDesktopRender(renderPolls);
+            queueDesktopRender(refreshRecapIfVisible);
         });
 
         // Commandes groupées
         watchValue(db.ref('lan/foodRuns'), (snapshot) => {
             globalFoodRuns = snapshot.val() || {};
-            renderFoodRuns();
-            renderBoard();
-            refreshRecapIfVisible();
+            queueDesktopRender(renderFoodRuns);
+            queueDesktopRender(renderBoard);
+            queueDesktopRender(refreshRecapIfVisible);
         });
         buildPollOptionInputs(2);
 
@@ -1979,11 +2039,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 showToast('Nouvelle LAN : le brouillon précédent a été rangé.', 'success');
             }
             updateVotingUIState();
-            renderDesktopShell();
+            queueDesktopRender(renderDesktopShell);
             // La date de la LAN sert de jour par défaut au programme : les deux
             // se rafraîchissent ensemble.
-            renderWhenWhere();
-            renderAgenda();
+            queueDesktopRender(renderWhenWhere);
+            queueDesktopRender(renderAgenda);
             fillScheduleInputs();
 
             // On utilise window.currentUserIsAdmin (mis à jour par les rôles en DB) et non
@@ -2020,10 +2080,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!sameDraft) loadVoteIntoForm(selectedUserId, globalVotes, user);
             else renderStoredBallotNote(selectedUserId);
 
-            renderDashboard(globalVotes, user);
-            renderActiveUsers();
-            renderDesktopShell();
-            refreshRecapIfVisible();
+            queueDesktopRender(renderDashboard, globalVotes, user);
+            queueDesktopRender(renderActiveUsers);
+            queueDesktopRender(renderDesktopShell);
+            queueDesktopRender(refreshRecapIfVisible);
             appInitialized = true;
         });
 
@@ -2153,10 +2213,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const newCount = countInput ? (parseInt(countInput.value) || globalSettings.topGamesCount || 10) : 10;
 
         // IMPORTANT: Use .update() not .set() to preserve isLanActive and other fields
-        db.ref('lan/settings').update({
-            isVotingOpen: newIsOpen,
-            topGamesCount: newCount
-        }).then(() => {
+        LanRuntime.sendCommand(auth.currentUser, globalSettings, 'set-phase', { phase: newIsOpen ? 'votes' : 'ready', topGamesCount: newCount }).then(() => {
             showToast(newIsOpen ? 'Le vote est ouvert.' : 'Le vote est clos.', 'success');
         }).catch(error => {
             showToast("Erreur de permission. Vérifiez les règles Firebase.", "error");
@@ -2171,7 +2228,7 @@ document.addEventListener('DOMContentLoaded', () => {
         askConfirm("Démarrer la LAN en mode actif ? Cela fermera le mode attente pour tout le monde.",
             { title: '🔥 Démarrer la LAN' }).then(ok => {
                 if (!ok) return;
-                db.ref('lan/settings').update({ isLanActive: true })
+                LanRuntime.sendCommand(auth.currentUser, globalSettings, 'set-phase', { phase: 'active' })
                     .then(() => {
                         const finalModal = document.getElementById('final-results-modal');
                         if (finalModal) finalModal.style.display = 'none';
@@ -3091,6 +3148,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const card = document.createElement('div');
         card.className = closed ? 'poll-card poll-card--closed' : 'poll-card';
+        card.dataset.pollId = pollId;
+        card.dataset.closed = closed ? '1' : '0';
 
         const header = document.createElement('div');
         header.className = 'poll-card__header';
@@ -3398,46 +3457,60 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Le compte à rebours doit avancer même sans nouvel événement Firebase.
     // On ne redessine que si un sondage est réellement affiché quelque part.
-    setInterval(() => {
-        if (!Object.keys(globalPolls).length) return;
+    function startLiveCounters() {
+        desktopSession.interval(() => {
+            if (!Object.keys(globalPolls).length) return;
 
-        // L'expiration ne déclenche aucun événement Firebase : c'est ici qu'on
-        // détecte qu'un sondage vient d'arriver à échéance.
-        handlePollClosures();
+            // L'expiration ne déclenche aucun événement Firebase : c'est ici qu'on
+            // détecte qu'un sondage vient d'arriver à échéance.
+            handlePollClosures();
 
-        const pollsView = document.getElementById('lan-polls');
-        const votingMount = document.getElementById('polls-voting-mount');
-        const dashPolls = document.getElementById('dashboard-polls-panel');
-        const visible = [pollsView, votingMount, dashPolls]
-            .some(el => el && el.style.display !== 'none' && el.offsetParent !== null);
-        if (visible) renderPolls();
-    }, 1000);
-
-    // Le compte à rebours des commandes se met à jour sans reconstruire les
-    // cartes : elles contiennent des champs de saisie, et les redessiner
-    // effaçait ce qu'on était en train de taper.
-    setInterval(() => {
-        if (!Object.keys(globalFoodRuns).length) return;
-        const view = document.getElementById('lan-food');
-        if (!view || view.style.display === 'none' || view.offsetParent === null) return;
-
-        let needsRebuild = false;
-        document.querySelectorAll('#food-runs .poll-card[data-run-id]').forEach(card => {
-            const run = globalFoodRuns[card.dataset.runId];
-            if (!run) return;
-            const closed = isRunClosed(run);
-
-            // Passage à l'état clos : là, il faut vraiment redessiner
-            if (closed !== (card.dataset.closed === '1')) { needsRebuild = true; return; }
-
-            const meta = card.querySelector('.poll-card__meta');
-            if (meta && !closed) {
-                meta.textContent = `par ${run.createdByName} · ${pollTimeLeft(run)}`;
+            const pollsView = document.getElementById('lan-polls');
+            const votingMount = document.getElementById('polls-voting-mount');
+            const dashPolls = document.getElementById('dashboard-polls-panel');
+            const visible = [pollsView, votingMount, dashPolls]
+                .some(el => el && el.style.display !== 'none' && el.offsetParent !== null);
+            if (visible) {
+                let expired = false;
+                document.querySelectorAll('[data-poll-id]').forEach(card => {
+                    const poll = globalPolls[card.dataset.pollId];
+                    if (!poll) return;
+                    const closed = isPollClosed(poll);
+                    if (closed !== (card.dataset.closed === '1')) { expired = true; return; }
+                    const meta = card.querySelector('.poll-card__meta');
+                    const label = 'par ' + poll.createdByName + ' · ' + pollTimeLeft(poll);
+                    if (meta && !closed && meta.textContent !== label) meta.textContent = label;
+                });
+                if (expired) queueDesktopRender(renderPolls);
             }
-        });
+        }, 1000);
 
-        if (needsRebuild) renderFoodRuns();
-    }, 1000);
+        // Le compte à rebours des commandes se met à jour sans reconstruire les
+        // cartes : elles contiennent des champs de saisie, et les redessiner
+        // effaçait ce qu'on était en train de taper.
+        desktopSession.interval(() => {
+            if (!Object.keys(globalFoodRuns).length) return;
+            const view = document.getElementById('lan-food');
+            if (!view || view.style.display === 'none' || view.offsetParent === null) return;
+
+            let needsRebuild = false;
+            document.querySelectorAll('#food-runs .poll-card[data-run-id]').forEach(card => {
+                const run = globalFoodRuns[card.dataset.runId];
+                if (!run) return;
+                const closed = isRunClosed(run);
+
+                // Passage à l'état clos : là, il faut vraiment redessiner
+                if (closed !== (card.dataset.closed === '1')) { needsRebuild = true; return; }
+
+                const meta = card.querySelector('.poll-card__meta');
+                if (meta && !closed) {
+                    meta.textContent = `par ${run.createdByName} · ${pollTimeLeft(run)}`;
+                }
+            });
+
+            if (needsRebuild) renderFoodRuns();
+        }, 1000);
+    }
 
     // --- COMMANDES GROUPEES (BOUFFE) -----------------------------------------
 
@@ -3722,11 +3795,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!ok) return;
 
         try {
-            await db.ref('lan/settings').update({
-                isLanActive: false,
-                lanFinished: true,
-                lanClosedAt: firebase.database.ServerValue.TIMESTAMP
-            });
+            await LanRuntime.sendCommand(auth.currentUser, globalSettings, 'close', {});
             showToast('La LAN est terminée. Bilan affiché pour tout le monde.', 'success');
 
             knownPlayers()
@@ -3741,7 +3810,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const ok = await askConfirm("Rouvrir cette LAN ? Tout le monde repasse en mode soirée.",
             { title: 'Rouvrir la LAN', confirmLabel: 'Rouvrir' });
         if (!ok) return;
-        await db.ref('lan/settings').update({ isLanActive: true, lanFinished: false });
+        try { await LanRuntime.sendCommand(auth.currentUser, globalSettings, 'reopen', {}); }
+        catch (error) { showToast(error.message, 'error'); return; }
         showToast('LAN rouverte.', 'success');
     });
 
@@ -3750,7 +3820,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const newName = (input?.value || '').trim();
 
         const ok = await askConfirm(
-            "Archiver cette soirée et repartir de zéro ? Les votes, événements, kocktails, sondages, commandes et bibliothèques seront effacés.",
+            "Archiver cette soirée et repartir de zéro ? Les votes, événements, kocktails, sondages et commandes seront archivés puis remis à zéro. Les bibliothèques sont conservées.",
             { title: '🎉 Nouvelle LAN', danger: true, confirmLabel: 'Démarrer' }
         );
         if (!ok) return;
@@ -3758,7 +3828,6 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             desktopAdminOverride = false;
             const archived = await startNewLan(newName);
-            await db.ref('lan/settings').update({ lanFinished: false });
             if (input) input.value = '';
             showToast(archived > 0
                 ? `Nouvelle LAN lancée ! ${archived} jeux archivés.`
@@ -3793,6 +3862,8 @@ document.addEventListener('DOMContentLoaded', () => {
         return card;
     }
 
+    function recapSnapshot() { return readLanArchive(globalHistory[globalSettings.snapshotKey]).snapshot; }
+    function recapName(uid) { return recapSnapshot()?.participants?.[uid]?.name || playerLabel(uid); }
     function recapWinnerNames(uids) {
         const names = (uids || []).map(playerLabel);
         if (names.length <= 2) return names.join(' & ');
@@ -3857,7 +3928,7 @@ document.addEventListener('DOMContentLoaded', () => {
             position.textContent = String(row.rank);
             const name = document.createElement('span');
             name.className = 'recap-ranking__name';
-            name.textContent = playerLabel(row.uid);
+            name.textContent = recapName(row.uid);
             const value = document.createElement('strong');
             value.className = 'recap-ranking__value';
             value.textContent = group.format(row);
@@ -3868,23 +3939,30 @@ document.addEventListener('DOMContentLoaded', () => {
         return card;
     }
 
-    // Le bilan est calculé à la volée : rien n'ayant été effacé à la clôture,
-    // toutes les données de la soirée sont encore en base.
+    // Le bilan versionné est figé ; une ancienne LAN garde son lecteur compatible.
     function renderLanRecap() {
+        const frozen = recapSnapshot();
+        const recapSettings = frozen?.settings || globalSettings;
+        const recapVotes = frozen?.votes || globalVotes;
+        const recapFood = frozen?.foodRuns || globalFoodRuns;
+        const recapPolls = frozen?.polls || globalPolls;
         const view = document.getElementById('view-lan-finished');
         if (!view) return;
+        const snapshotKey = frozen ? frozen.lanId + ':' + frozen.revision + ':' + frozen.closedAt + ':' + window.currentUserIsAdmin : '';
+        if (snapshotKey && view.dataset.snapshotKey === snapshotKey) return;
+        view.dataset.snapshotKey = snapshotKey;
 
-        const lanName = globalSettings.lanName || 'LAN Demain';
+        const lanName = recapSettings.lanName || 'LAN Demain';
         document.getElementById('recap-title').textContent = lanName;
         const sealDate = document.getElementById('recap-seal-date');
         if (sealDate) {
-            sealDate.textContent = globalSettings.lanClosedAt
-                ? new Date(globalSettings.lanClosedAt).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase()
+            sealDate.textContent = recapSettings.lanClosedAt
+                ? new Date(recapSettings.lanClosedAt).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase()
                 : 'ARCHIVÉE';
         }
 
-        const sorted = calculateScores(globalVotes, globalSettings);
-        const voterCount = voterIds(globalVotes, globalSettings).length;
+        const sorted = frozen?.gameRanking || calculateScores(recapVotes, recapSettings);
+        const voterCount = voterIds(recapVotes, recapSettings).length;
 
         const subtitle = document.getElementById('recap-subtitle');
         subtitle.textContent = sorted.length
@@ -3899,13 +3977,13 @@ document.addEventListener('DOMContentLoaded', () => {
             sorted.slice(0, 5).forEach((game, i) => podium.appendChild(buildRankRow(game, i + 1)));
         }
 
-        const cocktails = window._latestCocktailsData || {};
-        const events = window._latestEventsData || {};
-        const foodItems = Object.values(globalFoodRuns)
+        const cocktails = frozen?.cocktails || window._latestCocktailsData || {};
+        const events = frozen?.events || window._latestEventsData || {};
+        const foodItems = Object.values(recapFood)
             .flatMap(run => Object.values(run.items || {}));
         const foodTotal = foodItems.reduce((sum, it) => sum + (Number(it.price) || 0), 0);
         const recapSince = latestLanArchiveTimestamp(globalHistory);
-        const highlights = lanRecapHighlights(
+        const highlights = frozen?.highlights || lanRecapHighlights(
             globalEconomy, globalTcg, economyPlayers(), globalQuests, recapSince
         );
 
@@ -3916,8 +3994,8 @@ document.addEventListener('DOMContentLoaded', () => {
             ['Jeux proposés', sorted.length, String(sorted.length), '▶', 'games'],
             ['Événements organisés', Object.keys(events).length, String(Object.keys(events).length), '◆', 'events'],
             ['Créations kocktails', Object.keys(cocktails.oneshot || {}).length, String(Object.keys(cocktails.oneshot || {}).length), '◌', 'social'],
-            ['Sondages lancés', Object.keys(globalPolls).length, String(Object.keys(globalPolls).length), '?', 'votes'],
-            ['Commandes groupées', Object.keys(globalFoodRuns).length, String(Object.keys(globalFoodRuns).length), '+', 'food'],
+            ['Sondages lancés', Object.keys(recapPolls).length, String(Object.keys(recapPolls).length), '?', 'votes'],
+            ['Commandes groupées', Object.keys(recapFood).length, String(Object.keys(recapFood).length), '+', 'food'],
             ['Total bouffe', foodTotal, `${foodTotal.toFixed(2).replace('.', ',')} €`, '€', 'food'],
             ['Złotych gagnés', highlights.totalEarned, formatPoints(highlights.totalEarned), 'ZŁ', 'economy'],
             ['Złotych dépensés', highlights.totalSpent, formatPoints(highlights.totalSpent), '↗', 'economy'],
@@ -3992,166 +4070,27 @@ document.addEventListener('DOMContentLoaded', () => {
         rankingGroups.forEach((group, index) => rankingsMount.appendChild(recapRankingCard(group, index)));
         if (rankingsPanel) rankingsPanel.hidden = rankingGroups.length === 0;
 
+        let details = document.getElementById('recap-archive-details');
+        if (!details) { details = document.createElement('div'); details.id = 'recap-archive-details'; view.appendChild(details); }
+        details.replaceChildren(...(frozen ? [LanRuntime.archiveDetails(globalHistory[globalSettings.snapshotKey])] : []));
         const adminBox = document.getElementById('recap-admin');
         if (adminBox) adminBox.style.display = window.currentUserIsAdmin ? 'grid' : 'none';
     }
 
     // --- NOUVELLE LAN --------------------------------------------------------
 
-    // Archive le classement en cours puis remet le cycle à zéro : votes effacés,
-    // votes rouverts, LAN active désactivée. On ne touche ni aux événements, ni
-    // aux kocktails, ni aux bibliothèques Steam : ils survivent d'une LAN à l'autre.
-    /* Le palmarès des collections, tel qu'on veut le relire dans un an : le nom
-       du set, et pour chaque joueur ce qu'il en avait. On n'archive ni les
-       paquets ni les illustrations — les uns se rejouent, les autres pèsent des
-       mégaoctets et restent de toute façon dans `lan/cardArt`. */
-    function tcgStandingsForArchive() {
-        const set = tcgCurrentSet(globalTcg);
-        if (!set) return null;
-        const cards = tcgCards(globalTcg);
-        const board = tcgLeaderboard(set.cards || {}, cards, economyPlayers())
-            .map(row => ({
-                name: playerLabel(row.uid),
-                owned: row.owned,
-                total: row.total,
-                foils: row.foils
-            }));
-        if (!board.length) return null;
-        return { setName: set.name || '', standings: board };
-    }
-
-
-    /* La clôture est le seul moment où l'expérience bouge en bloc : chacun
-       touche sa soirée, et les titres comparatifs sont enfin décernables —
-       jusque-là ils auraient changé de main à chaque achat.
-
-       `lan/xp` n'est PAS effacé par la suite : c'est tout l'intérêt. Les points
-       mesurent une soirée, l'expérience mesure les soirées. */
-    async function awardLanExperience(lanId, archivedVotes, previousEconomy) {
-        const data = {
-            economy: previousEconomy,
-            tcg: globalTcg,
-            cards: tcgCards(globalTcg),
-            xp: globalXp,
-            history: globalHistory,
-            votes: archivedVotes,
-            settings: globalSettings,
-            quests: globalQuests,
-            profiles: globalProfiles
-        };
-
-        const players = Array.from(new Set(economyPlayers().concat(Object.keys(archivedVotes || {}))));
-        const writes = [];
-        const titles = [];
-
-        /* Être venu suffit : c'est la récompense de l'assiduité, celle que ni
-           la fortune ni la collection ne mesurent. On la donne à ceux qui ont
-           voté — la seule trace fiable d'une présence à la soirée. */
-        voterIds(archivedVotes, globalSettings).forEach(uid => {
-            const awardId = attendanceAwardId(uid, lanId);
-            if (hasXpAward(globalXp, awardId)) return;
-            writes.push(db.ref('lan/xp/awards/' + awardId).set({
-                uid: uid,
-                delta: XP.LAN_ATTENDANCE,
-                type: 'attendance',
-                reason: previousLanLabel(),
-                refId: lanId,
-                by: (auth.currentUser && auth.currentUser.uid) || null,
-                ts: firebase.database.ServerValue.TIMESTAMP
-            }));
-        });
-
-        lanTitles(data, players).forEach(entry => {
-            const awardId = entry.uid + '__title__' + lanId + '__' + entry.title.id;
-            titles.push({ id: entry.title.id, label: entry.title.label, name: playerLabel(entry.uid), value: entry.value });
-            if (hasXpAward(globalXp, awardId)) return;
-            writes.push(db.ref('lan/xp/awards/' + awardId).set({
-                uid: entry.uid,
-                delta: entry.title.xp,
-                type: 'title',
-                reason: entry.title.label,
-                refId: lanId,
-                by: (auth.currentUser && auth.currentUser.uid) || null,
-                ts: firebase.database.ServerValue.TIMESTAMP
-            }));
-        });
-        players.forEach(uid => {
-            closureAchievements(data, uid).forEach(ach => {
-                const awardId = achievementAwardId(uid, ach.id);
-                if (hasXpAward(globalXp, awardId) || isXpAwardRevoked(globalXp, awardId)) return;
-                writes.push(db.ref('lan/xp/awards/' + awardId).set({
-                    uid: uid,
-                    delta: ach.xp,
-                    type: 'achievement',
-                    reason: ach.label,
-                    refId: ach.id,
-                    by: (auth.currentUser && auth.currentUser.uid) || null,
-                    ts: firebase.database.ServerValue.TIMESTAMP
-                }));
-            });
-        });
-
-        /* Une écriture refusée ne doit pas empêcher la clôture : la soirée doit
-           se fermer même si l'expérience d'un joueur passe à la trappe. */
-        await Promise.allSettled(writes);
-        return titles;
-    }
-
-    function previousLanLabel() {
-        return globalSettings.lanName ? 'Soirée ' + globalSettings.lanName : 'Une soirée de plus';
-    }
-
+    // Le serveur garde le snapshot et les récompenses avant le changement de cycle.
     async function startNewLan(newName) {
-        const previousName = globalSettings.lanName || 'LAN Demain';
-        const roundId = activeVoteRoundId(globalSettings);
-        const [votesSnap, eventsSnap, cocktailsSnap, economySnap] = await Promise.all([
-            db.ref('lan/votes').once('value'),
-            db.ref('lan/events').once('value'),
-            db.ref('lan/cocktails/oneshot').once('value'),
-            db.ref('lan/economy').once('value')
-        ]);
-        const archivedVotes = votesSnap.val() || {};
-        const sortedGames = calculateScores(archivedVotes);
-        const previousEconomy = economySnap.val() || {};
-        const finalStandings = economyLeaderboard(previousEconomy, economyPlayers())
-            .map(row => ({ name: playerLabel(row.uid), balance: row.balance }));
-        const economyHadActivity = ['ledger', 'ticks', 'purchases']
-            .some(key => economySnap.child(key).exists());
-        const archivedTcg = tcgArchiveSnapshot(globalTcg);
-        const hadContent = sortedGames.length > 0 || eventsSnap.exists() || cocktailsSnap.exists()
-            || economyHadActivity || !!archivedTcg;
-        const awardedTitles = hadContent
-            ? await awardLanExperience(roundId, archivedVotes, previousEconomy)
-            : [];
-        const nextRoundId = createVoteRoundId();
-
-        if (hadContent) {
-            await archiveAndResetLan(db, roundId, {
-                name: previousName,
-                date: new Date().toLocaleDateString('fr-FR'),
-                timestamp: firebase.database.ServerValue.TIMESTAMP,
-                roundId: roundId,
-                topGames: sortedGames.slice(0, globalSettings.topGamesCount || 10),
-                votes: archivedVotes,
-                events: eventsSnap.val() || null,
-                oneshotCocktails: cocktailsSnap.val() || null,
-                economyStandings: finalStandings.length ? finalStandings : null,
-                tcgStandings: tcgStandingsForArchive(),
-                tcgArchive: archivedTcg,
-                lanTitles: awardedTitles.length ? awardedTitles : null
-            }, newLanResetUpdates(nextRoundId, newName));
-        } else {
-            await db.ref('lan').update(newLanResetUpdates(nextRoundId, newName));
-        }
+        const result = await LanRuntime.sendCommand(auth.currentUser, globalSettings, 'new-lan', { name: newName || '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
         resetVoteEditor(auth.currentUser && auth.currentUser.uid);
-        return sortedGames.length;
+        return (result.games || []).length;
     }
     document.getElementById('btn-new-lan')?.addEventListener('click', async () => {
         const input = document.getElementById('new-lan-name');
         const newName = (input?.value || '').trim();
 
         const ok = await askConfirm(
-            "Archiver la soirée en cours (classement, événements, créations kocktails, sondages, commandes) puis repartir de zéro ? Les bibliothèques Steam sont également effacées. La carte officielle des kocktails est conservée, ainsi que les cartes à collectionner : une collection ne se réinitialise pas.",
+            "Archiver la soirée en cours (classement, événements, créations kocktails, sondages, commandes) puis repartir de zéro ? Les bibliothèques Steam sont conservées. La carte officielle des kocktails est conservée, ainsi que les cartes à collectionner : une collection ne se réinitialise pas.",
             { title: '🎉 Nouvelle LAN', danger: true, confirmLabel: 'Démarrer' }
         );
         if (!ok) return;
@@ -4756,6 +4695,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // --- BIBLIOTHÈQUES STEAM DU GROUPE -------------------------------------
 
     let groupLibraries = {};
+    let groupLibrariesStatus = 'loading';
 
     // Agrège les bibliothèques de tous les joueurs liés et classe par
     // pourcentage de possession. On ignore les jeux possédés par une seule
@@ -5144,72 +5084,57 @@ document.addEventListener('DOMContentLoaded', () => {
     // Catalogue Game Pass. Il est identique pour tout le monde et bouge peu :
     // on le garde une journée dans localStorage plutôt que de le retélécharger
     // à chaque ouverture de page.
-    const GAMEPASS_STORE_KEY = 'lan-demain:gamepass:v1';
-    const GAMEPASS_TTL_MS = 24 * 60 * 60 * 1000;
+    const steamRefresh = LanRuntime.createSteamLibraryRefresh({ db, session: desktopSession, getUser: () => auth.currentUser,
+        getLibraries: () => groupLibraries, isAdmin: () => window.currentUserIsAdmin, stamp: firebase.database.ServerValue.TIMESTAMP });
+    const gamepassService = LanRuntime.createGamepassCatalog({ storage: LanRuntime.browserStorage() });
+    function loadGamepassCatalog(options) { return gamepassService.ensure(options); }
 
-    let gamepassCatalog = null;
-    let gamepassPromise = null;
-
-    function readGamepassCache() {
-        try {
-            const raw = localStorage.getItem(GAMEPASS_STORE_KEY);
-            if (!raw) return null;
-            const data = JSON.parse(raw);
-            if (!data || !Array.isArray(data.games)) return null;
-            if (Date.now() - data.ts > GAMEPASS_TTL_MS) return null;
-            return data.games;
-        } catch (error) {
-            return null;
+    function renderDesktopGamepassStatus(mount) {
+        const statusBox = mount.querySelector('.js-gamepass-status');
+        if (!statusBox) return;
+        statusBox.replaceChildren();
+        const needed = Object.values(groupLibraries).some(lib => lib && lib.gamepass);
+        statusBox.hidden = !needed;
+        statusBox.style.marginBottom = '14px';
+        const { status, games } = gamepassService.state();
+        statusBox.dataset.state = status;
+        if (!needed) return;
+        const messages = {
+            idle: 'Catalogue Game Pass en attente.',
+            loading: 'Chargement du catalogue Game Pass…',
+            ready: 'Game Pass : ' + games.length + ' jeux disponibles.',
+            empty: 'Le catalogue Game Pass ne contient aucun jeu pour le moment.',
+            error: 'Catalogue Game Pass indisponible. Les jeux Steam restent affichés.'
+        };
+        const text = document.createElement('p');
+        text.className = 'panel-section__hint';
+        text.textContent = messages[status];
+        statusBox.appendChild(text);
+        if (status !== 'loading') {
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = status === 'error' ? 'gold-btn btn-inline' : 'filter-chip';
+            retry.textContent = status === 'error' ? 'Réessayer Game Pass' : 'Actualiser Game Pass';
+            retry.addEventListener('click', () => loadGamepassCatalog({ force: true }));
+            statusBox.appendChild(retry);
         }
-    }
-
-    function loadGamepassCatalog() {
-        if (gamepassCatalog) return Promise.resolve(gamepassCatalog);
-
-        const cached = readGamepassCache();
-        if (cached) {
-            gamepassCatalog = cached;
-            return Promise.resolve(gamepassCatalog);
-        }
-
-        if (gamepassPromise) return gamepassPromise;
-
-        gamepassPromise = fetch('/api/gamepass-catalog')
-            .then(r => r.ok ? r.json() : null)
-            .then(data => {
-                gamepassCatalog = (data && data.games) ? data.games : [];
-                try {
-                    localStorage.setItem(GAMEPASS_STORE_KEY,
-                        JSON.stringify({ ts: Date.now(), games: gamepassCatalog }));
-                } catch (error) {
-                    console.debug('Catalogue Game Pass non mis en cache:', error);
-                }
-                return gamepassCatalog;
-            })
-            .catch(error => {
-                // API non officielle : une panne ne doit pas casser le panneau
-                console.debug('Catalogue Game Pass indisponible:', error);
-                gamepassCatalog = [];
-                return gamepassCatalog;
-            });
-
-        return gamepassPromise;
     }
 
     // Transforme les bibliothèques Steam en une liste unique de "possesseurs"
     function collectLibraryOwners() {
         const owners = [];
 
-        const catalogue = gamepassCatalog || [];
+        const catalogue = gamepassService.state().games;
 
         Object.values(groupLibraries).forEach(lib => {
-            if (!Array.isArray(lib.games) || lib.games.length === 0) return;
+            if (!lib) return;
+            const steamGames = Array.isArray(lib.games) ? lib.games : [];
 
             // Un abonné possède sa bibliothèque Steam ET le catalogue Game Pass :
             // les deux comptent pour la même personne, donc une seule entrée.
             const games = lib.gamepass && catalogue.length
-                ? lib.games.concat(catalogue.map(g => ({ name: g.name, appId: null, playtimeMinutes: 0 })))
-                : lib.games;
+                ? steamGames.concat(catalogue.map(g => ({ name: g.name, appId: null, playtimeMinutes: 0 })))
+                : steamGames;
 
             owners.push({
                 id: lib.steamId,
@@ -5228,7 +5153,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // ne câbleraient que la première copie : c'est exactement le bug B1.
     const LIBRARY_PANEL_HTML = `
         <h3 class="section-title">🎮 Bibliothèques Steam</h3>
-        <p class="panel-section__hint js-library-summary">Aucune bibliothèque liée.</p>
+        <p class="panel-section__hint js-library-summary">Chargement des bibliothèques…</p>
+        <div class="js-gamepass-status" role="status" aria-live="polite"></div>
         <div class="filter-bar js-library-filter"></div>
         <input type="search" class="luxury-input js-library-search" placeholder="Rechercher un jeu..."
             style="margin-bottom: 10px;">
@@ -5281,6 +5207,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const summary = mount.querySelector('.js-library-summary');
         const filterBar = mount.querySelector('.js-library-filter');
         if (!container) return;
+        mount.dataset.state = groupLibrariesStatus;
+        renderDesktopGamepassStatus(mount);
+        if (groupLibrariesStatus === 'loading' || groupLibrariesStatus === 'error') {
+            if (summary) summary.textContent = groupLibrariesStatus === 'loading' ? 'Chargement des bibliothèques…' : 'Bibliothèques indisponibles. Reconnectez-vous pour réessayer.';
+            container.replaceChildren();
+            return;
+        }
 
         const libraries = collectLibraryOwners();
         const playerCount = libraries.length;
@@ -5426,7 +5359,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 cb.checked = !!(source && source.gamepass);
                 cb.addEventListener('change', async () => {
                     try {
-                        if (cb.checked) await loadGamepassCatalog();
+                        if (cb.checked) loadGamepassCatalog();
                         await db.ref(`lan/steamLibraries/${lib.id}/gamepass`).set(cb.checked);
                         showToast(cb.checked
                             ? `${lib.name} compte aussi le Game Pass.`
@@ -5439,6 +5372,20 @@ document.addEventListener('DOMContentLoaded', () => {
                 toggle.append(cb, document.createTextNode(' Game Pass'));
                 toggle.classList.toggle('is-selected', cb.checked);
                 row.appendChild(toggle);
+            }
+
+            if (source?.addedBy === auth.currentUser?.uid || window.currentUserIsAdmin) {
+                const refresh = document.createElement('button');
+                refresh.className = 'gold-btn btn-inline'; refresh.textContent = 'Actualiser';
+                refresh.dataset.steamRefresh = lib.id;
+                refresh.addEventListener('click', async () => {
+                    const current = desktopSession.guard(() => true);
+                    refresh.disabled = true; refresh.textContent = 'Actualisation…';
+                    try { const changed = await steamRefresh.refresh(lib.id, { force: true }); if (current()) showToast(changed ? 'Bibliothèque actualisée.' : 'Bibliothèque déjà à jour ou retirée.', 'success'); }
+                    catch (error) { if (current()) showToast(error.message, 'error'); }
+                    finally { refresh.disabled = false; refresh.textContent = 'Actualiser'; }
+                });
+                row.appendChild(refresh);
             }
 
             const del = document.createElement('button');
@@ -5493,10 +5440,12 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!profile) { showToast('Entrez une URL de profil Steam.', 'error'); return; }
 
         status.textContent = 'Récupération de votre bibliothèque…';
+        const sessionIsCurrent = desktopSession.guard(() => true);
 
         try {
-            const res = await fetch(`/api/steam-library?profile=${encodeURIComponent(profile)}`);
+            const res = await fetch(`/api/steam-library?profile=${encodeURIComponent(profile)}&refresh=1`);
             const data = await res.json();
+            if (!sessionIsCurrent()) return;
 
             if (data.missingKey) {
                 status.textContent = 'La clé API Steam n\'est pas configurée côté serveur.';
@@ -5517,21 +5466,18 @@ document.addEventListener('DOMContentLoaded', () => {
             // Indexé par compte Steam, et non par joueur connecté : on peut
             // ainsi ajouter la bibliothèque d'un ami sans écraser la sienne.
             const label = data.personaName || `Steam ${data.steamId}`;
-            await db.ref(`lan/steamLibraries/${data.steamId}`).set({
-                steamId: data.steamId,
-                personaName: label,
-                avatar: data.avatar || null,
-                profileUrl: data.profileUrl || null,
-                games: data.games.slice(0, 500),
-                addedBy: user.uid,
-                addedByName: user.displayName || null,
-                updatedAt: firebase.database.ServerValue.TIMESTAMP
-            });
+            LanRuntime.steamLibraryRecord(data, null, user, firebase.database.ServerValue.TIMESTAMP);
+            await db.ref(`lan/steamLibraries/${data.steamId}`).transaction(existing => {
+                if (!sessionIsCurrent()) return;
+                return LanRuntime.steamLibraryRecord(data, existing, user, firebase.database.ServerValue.TIMESTAMP);
+            }, undefined, false);
 
+            if (!sessionIsCurrent()) return;
             status.textContent = `${data.gameCount} jeux importés pour ${label}.`;
             showToast(`${data.gameCount} jeux importés pour ${label} !`, 'success');
             input.value = '';
         } catch (error) {
+            if (!sessionIsCurrent()) return;
             console.error('Steam link error:', error);
             status.textContent = 'Erreur lors de la récupération de la bibliothèque.';
             showToast('Erreur Steam.', 'error');
@@ -6152,28 +6098,28 @@ document.addEventListener('DOMContentLoaded', () => {
     let globalInstalled = {};
 
     function installedKey(name) {
-        return cardKey(name);
+        return 'game-' + tcgHash(name).toString(36);
     }
 
     function installedCount(gameName) {
         const key = installedKey(gameName);
         if (!key) return 0;
-        return Object.values(globalInstalled).filter(node => node && node[key] === true).length;
+        return Object.values(globalInstalled[globalSettings.lanId || globalSettings.voteRoundId || 'legacy-current']?.personal || {}).filter(node => node?.[key]?.done === true).length;
     }
 
     function iHaveInstalled(gameName) {
         const user = auth.currentUser;
         const key = installedKey(gameName);
         if (!user || !key) return false;
-        return !!(globalInstalled[user.uid] && globalInstalled[user.uid][key] === true);
+        return globalInstalled[globalSettings.lanId || globalSettings.voteRoundId || 'legacy-current']?.personal?.[user.uid]?.[key]?.done === true;
     }
 
     function toggleInstalled(gameName, checked) {
         const user = auth.currentUser;
         const key = installedKey(gameName);
         if (!user || !key) return;
-        const ref = db.ref('lan/installed/' + user.uid + '/' + key);
-        const write = checked ? ref.set(true) : ref.remove();
+        const ref = db.ref('lan/checklists/' + (globalSettings.lanId || globalSettings.voteRoundId || 'legacy-current') + '/personal/' + user.uid + '/' + key);
+        const write = ref.update({label:'Installer / vérifier '+gameName,done:checked,updatedBy:user.uid,updatedAt:firebase.database.ServerValue.TIMESTAMP});
         write.catch(error => showToast('Impossible d’enregistrer : ' + error.message, 'error'));
     }
 
@@ -6542,6 +6488,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     });
                     card.appendChild(list);
                 }
+                card.appendChild(LanRuntime.archiveDetails(entry));
                 container.appendChild(card);
             });
         });
@@ -6560,7 +6507,7 @@ document.addEventListener('DOMContentLoaded', () => {
         askConfirm("Ouvrir la LAN en mode actif ? Tout le monde passera en mode LAN active.",
             { title: '🔥 Ouvrir la LAN' }).then(ok => {
                 if (!ok) return;
-                db.ref('lan/settings').update({ isLanActive: true })
+                LanRuntime.sendCommand(auth.currentUser, globalSettings, 'set-phase', { phase: 'active' })
                     .then(() => showToast("La LAN est officiellement ouverte ! 🔥", "success"));
             });
     });
@@ -7119,6 +7066,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function buildAgendaSlot(evt, flags) {
         const item = document.createElement('li');
         item.className = 'agenda__slot';
+        item.dataset.eventId = evt.id;
         if (flags.isPast) item.classList.add('is-past');
         if (flags.isNext) item.classList.add('is-next');
         if (evt.isGlobal) item.classList.add('is-global');
@@ -7191,6 +7139,32 @@ document.addEventListener('DOMContentLoaded', () => {
         return item;
     }
 
+    function refreshAgendaTime() {
+        const mount = document.getElementById('agenda-timeline');
+        if (!mount || !mount.getClientRects().length) return;
+        const now = new Date(), today = currentDayKey(now);
+        const agenda = buildAgenda(window._latestEventsData || {}, globalSettings.lanDate || '');
+        const next = nextEventInAgenda(agenda, now), events = new Map(agenda.flatMap(day => day.events).map(evt => [evt.id, evt]));
+        mount.querySelectorAll('.agenda__slot').forEach(item => {
+            const evt = events.get(item.dataset.eventId); if (!evt) return;
+            item.classList.toggle('is-past', isEventPast(evt, now));
+            const isNext = next?.id === evt.id; item.classList.toggle('is-next', isNext);
+            const tag = item.querySelector('.agenda__tag');
+            if (!isNext) tag?.remove();
+            else if (!tag) { const label = document.createElement('span'); label.className = 'agenda__tag'; label.textContent = 'à suivre'; item.querySelector('.agenda__title')?.appendChild(label); }
+        });
+        mount.querySelectorAll('.agenda__day').forEach(section => {
+            const isToday = section.dataset.dayKey === today; section.classList.toggle('agenda__day--today', isToday);
+            let marker = section.querySelector('.agenda__now');
+            if (!isToday) { marker?.remove(); return; }
+            marker ||= buildNowMarker(now);
+            marker.querySelector('.agenda__now-label').textContent = 'maintenant · ' + twoDigits(now.getHours()) + ':' + twoDigits(now.getMinutes());
+            const list = section.querySelector('.agenda__list');
+            const following = [...list.querySelectorAll('.agenda__slot')].find(item => { const evt = events.get(item.dataset.eventId); return evt && evt.order !== null && evt.order > nowNightMinutes(now); }) || null;
+            if (marker.parentNode !== list || marker.nextSibling !== following) list.insertBefore(marker, following);
+        });
+    }
+
     function renderAgenda() {
         const mount = document.getElementById('agenda-timeline');
         if (!mount) return;
@@ -7214,6 +7188,7 @@ document.addEventListener('DOMContentLoaded', () => {
         agenda.forEach(day => {
             const section = document.createElement('section');
             section.className = 'agenda__day';
+            section.dataset.dayKey = day.dayKey || '';
             const isToday = !!day.dayKey && day.dayKey === today;
             if (isToday) section.classList.add('agenda__day--today');
 
@@ -7582,7 +7557,7 @@ document.addEventListener('DOMContentLoaded', () => {
         clearInterval(tickTimer);
         // On sonde plus souvent que l'intervalle : le joueur arrive au milieu
         // d'une tranche et attendre dix minutes pleines ressemblerait à une panne.
-        tickTimer = setInterval(claimTick, 60000);
+        tickTimer = desktopSession.interval(claimTick, 60000);
         claimTick();
     }
 
@@ -7840,7 +7815,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 status: 'pending',
                 createdAt: firebase.database.ServerValue.TIMESTAMP
             };
-            db.ref('lan/economy/duels').push().set(duel)
+            LanRuntime.sendCommand(user, globalSettings, 'duel-create', { opponentUid: duel.opponentUid, game: duel.game, wager: duel.wager })
                 .then(() => sendNotification(values.opponent,
                     `${duel.challengerName} vous défie sur ${duel.game} pour ${formatPoints(wager)}.`, 'alert'))
                 .then(() => showToast('Duel envoyé !', 'success'))
@@ -7855,10 +7830,7 @@ document.addEventListener('DOMContentLoaded', () => {
             showToast('Votre solde disponible ne couvre plus cette mise.', 'error');
             return;
         }
-        db.ref('lan/economy/duels/' + duel.id).update({
-            status: accepted ? 'accepted' : 'refused',
-            answeredAt: firebase.database.ServerValue.TIMESTAMP
-        }).then(() => sendNotification(duel.challengerUid,
+        LanRuntime.sendCommand(user, globalSettings, 'duel-answer', { duelId: duel.id, accepted }).then(() => sendNotification(duel.challengerUid,
             accepted
                 ? `${user.displayName || duel.opponentName} accepte votre duel sur ${duel.game}.`
                 : `${user.displayName || duel.opponentName} refuse votre duel sur ${duel.game}.`,
@@ -7878,28 +7850,7 @@ document.addEventListener('DOMContentLoaded', () => {
             title: '⚔️ Verdict du duel'
         }).then(ok => {
             if (!ok) return;
-            const update = {};
-            const stakeA = db.ref('lan/economy/ledger').push().key;
-            const stakeB = db.ref('lan/economy/ledger').push().key;
-            const prize = db.ref('lan/economy/ledger').push().key;
-            const ts = firebase.database.ServerValue.TIMESTAMP;
-            update['lan/economy/ledger/' + stakeA] = {
-                uid: duel.challengerUid, delta: -wager, type: 'duel-stake',
-                reason: 'Mise — ' + duel.game, refId: duel.id, ts: ts
-            };
-            update['lan/economy/ledger/' + stakeB] = {
-                uid: duel.opponentUid, delta: -wager, type: 'duel-stake',
-                reason: 'Mise — ' + duel.game, refId: duel.id, ts: ts
-            };
-            update['lan/economy/ledger/' + prize] = {
-                uid: winnerUid, delta: wager * 2, type: 'duel-prize',
-                reason: 'Victoire — ' + duel.game, refId: duel.id, ts: ts
-            };
-            update['lan/economy/duels/' + duel.id + '/status'] = 'completed';
-            update['lan/economy/duels/' + duel.id + '/winnerUid'] = winnerUid;
-            update['lan/economy/duels/' + duel.id + '/winnerName'] = winnerName;
-            update['lan/economy/duels/' + duel.id + '/resolvedAt'] = ts;
-            db.ref().update(update)
+            LanRuntime.sendCommand(auth.currentUser, globalSettings, 'duel-finish', { duelId: duel.id, winnerUid })
                 .then(() => Promise.all([
                     sendNotification(duel.challengerUid, `Duel sur ${duel.game} : ${winnerName} gagne le pot.`, 'info'),
                     sendNotification(duel.opponentUid, `Duel sur ${duel.game} : ${winnerName} gagne le pot.`, 'info')
@@ -7952,7 +7903,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const cancel = document.createElement('button');
                 cancel.className = 'gold-link-btn';
                 cancel.textContent = 'Annuler';
-                cancel.addEventListener('click', () => db.ref('lan/economy/duels/' + duel.id).remove()
+                cancel.addEventListener('click', () => LanRuntime.sendCommand(user, globalSettings, 'duel-cancel', { duelId: duel.id })
                     .catch(err => showToast('Erreur : ' + err.message, 'error')));
                 actions.appendChild(cancel);
             } else if (duel.status === 'accepted' && window.currentUserIsGamemaster) {
@@ -8113,48 +8064,15 @@ document.addEventListener('DOMContentLoaded', () => {
        échoue, le joueur est débité d'un article qu'il recevra quand même, ce
        qui se rattrape à la main ; l'ordre inverse offrirait l'article. */
     function resolvePurchase(purchase, status) {
-        const user = auth.currentUser;
-        if (!user) return;
-
-        const close = () => db.ref('lan/economy/purchases/' + purchase.id).update({
-            status: status,
-            resolvedBy: user.uid,
-            resolvedByName: user.displayName || 'Maître du jeu',
-            resolvedAt: firebase.database.ServerValue.TIMESTAMP
-        });
-
-        if (status === 'refused') {
-            close()
-                .then(() => {
-                    sendNotification(purchase.uid, `Demande refusée : ${purchase.itemName}`, 'info');
-                    showToast('Demande refusée.', 'success');
-                })
-                .catch(err => showToast('Erreur : ' + err.message, 'error'));
-            return;
-        }
-
-        writeLedger({
-            uid: purchase.uid,
-            delta: -(Number(purchase.price) || 0),
-            type: 'purchase',
-            reason: purchase.itemName || 'Achat',
-            refId: purchase.id
-        })
-            .then(close)
-            .then(() => {
-                sendNotification(purchase.uid, `${purchase.itemName} : c'est validé !`, 'success');
-                showToast('Achat validé.', 'success');
-            })
-            .catch(err => showToast('Erreur : ' + err.message, 'error'));
+        return LanRuntime.sendCommand(auth.currentUser, globalSettings, 'purchase-resolve', { purchaseId: purchase.id, status })
+            .then(desktopSession.guard(result => {
+                if (LanRuntime.takeCommandFeedback(result)) showToast(status === 'granted' ? 'Achat validé.' : 'Demande refusée.', 'success');
+            }))
+            .catch(desktopSession.guard(error => showToast('Erreur : ' + error.message, 'error')));
     }
 
     function writeLedger(entry) {
-        const user = auth.currentUser;
-        return db.ref('lan/economy/ledger').push().set(Object.assign({
-            by: user ? user.uid : null,
-            byName: user ? (user.displayName || 'Maître du jeu') : null,
-            ts: firebase.database.ServerValue.TIMESTAMP
-        }, entry));
+        return LanRuntime.sendCommand(auth.currentUser, globalSettings, 'adjust', { uid: entry.uid, delta: Number(entry.delta), reason: entry.reason || 'Ajustement du maître du jeu' });
     }
 
     /* --- La carte ------------------------------------------------------- */
@@ -8590,6 +8508,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             db.ref('lan/claims').push().set({
                 challengeId: challenge.id,
+                ...LanRuntime.claimQuote(challenge),
                 title: challenge.title,
                 category: 'intellect',
                 zl: challenge.zl,
@@ -8691,53 +8610,19 @@ document.addEventListener('DOMContentLoaded', () => {
     function resolveClaim(claim, status) {
         const user = auth.currentUser;
         if (!user) return;
-
-        const update = {};
-        update['lan/claims/' + claim.id + '/status'] = status;
-        update['lan/claims/' + claim.id + '/resolvedBy'] = user.uid;
-        update['lan/claims/' + claim.id + '/resolvedByName'] = user.displayName || 'Admin';
-        update['lan/claims/' + claim.id + '/resolvedAt'] = firebase.database.ServerValue.TIMESTAMP;
-
-        if (status === 'granted') {
-            const zl = Number(claim.zl) || 0;
-            const xp = Number(claim.xp) || 0;
-            if (zl > 0) {
-                const entryId = db.ref('lan/economy/ledger').push().key;
-                update['lan/economy/ledger/' + entryId] = {
-                    uid: claim.uid,
-                    delta: zl,
-                    type: 'challenge',
-                    reason: claim.title || 'Défi relevé',
-                    refId: claim.id,
-                    by: user.uid,
-                    byName: user.displayName || 'Admin',
-                    ts: firebase.database.ServerValue.TIMESTAMP
-                };
-            }
-            if (xp > 0) {
-                update['lan/xp/awards/' + claim.uid + '__claim__' + claim.id] = {
-                    uid: claim.uid,
-                    delta: xp,
-                    type: 'challenge',
-                    reason: claim.title || 'Défi relevé',
-                    refId: claim.id,
-                    by: user.uid,
-                    ts: firebase.database.ServerValue.TIMESTAMP
-                };
-            }
-        }
-
-        db.ref().update(update)
-            .then(() => {
+        return LanRuntime.resolveClaim(db, claim.id, status, user, firebase.database.ServerValue.TIMESTAMP)
+            .then(desktopSession.guard(result => {
+                if (result.replayed) { showToast('Déjà traité, aucun nouveau paiement.', 'success'); return; }
                 if (claim.uid !== user.uid) {
-                    sendNotification(claim.uid, status === 'granted'
-                        ? `« ${claim.title || 'Défi'} » validé ! +${formatPoints(claim.zl)} et ${Number(claim.xp) || 0} XP`
-                        : `« ${claim.title || 'Défi'} » refusé.`,
-                        status === 'granted' ? 'success' : 'info');
+                    db.ref('lan/notifications/' + claim.uid + '/' + user.uid + '__claim__' + claim.id).set({
+                        message: '« ' + (claim.title || 'Défi') + ' » ' + (status === 'granted' ? 'validé !' : 'refusé.'),
+                        type: status === 'granted' ? 'success' : 'info',
+                        read: false, timestamp: firebase.database.ServerValue.TIMESTAMP, senderId: user.uid
+                    }).catch(() => {});
                 }
                 showToast(status === 'granted' ? 'Validé et payé.' : 'Refusé.', 'success');
-            })
-            .catch(err => showToast('Erreur : ' + err.message, 'error'));
+            }))
+            .catch(desktopSession.guard(error => showToast('Erreur : ' + error.message, 'error')));
     }
 
     /* --- Les propositions des joueurs ------------------------------------ */
@@ -8854,10 +8739,12 @@ document.addEventListener('DOMContentLoaded', () => {
     function renderChallengeList(user) {
         const mount = document.getElementById('challenge-list');
         if (!mount) return;
-        mount.innerHTML = '';
+        const rows = [], categories = [];
 
         const list = openChallenges(globalQuests);
         if (!list.length) {
+            mount.replaceChildren();
+            mount.__lanRows = new Map();
             if (!window.currentUserIsGamemaster) {
                 mount.innerHTML = '<p style="color:var(--secondary-text); font-style:italic;">Aucun défi pour le moment. Proposez le premier !</p>';
                 return;
@@ -8875,16 +8762,15 @@ document.addEventListener('DOMContentLoaded', () => {
         challengeCategories().forEach(cat => {
             const items = list.filter(challenge => challengeMatchesCategory(challenge, cat.key));
             if (!items.length) return;
-
-            const title = document.createElement('p');
-            title.className = 'shop-cat-title';
-            title.textContent = `${cat.icon} ${cat.label}`;
-            mount.appendChild(title);
-
-            const grid = document.createElement('div');
-            grid.className = 'shop-grid';
-            items.forEach(challenge => grid.appendChild(buildChallengeCard(challenge, user)));
-            mount.appendChild(grid);
+            const key = 'category:' + cat.key;
+            rows.push({ key, value: cat, build: () => {
+                const section = document.createElement('section');
+                const title = document.createElement('p');
+                title.className = 'shop-cat-title'; title.textContent = cat.icon + ' ' + cat.label;
+                const grid = document.createElement('div'); grid.className = 'shop-grid';
+                section.append(title, grid); return section;
+            } });
+            categories.push({ key, items });
         });
 
         const missing = window.currentUserIsGamemaster
@@ -8895,8 +8781,17 @@ document.addEventListener('DOMContentLoaded', () => {
             more.style.marginTop = '18px';
             more.textContent = `+ Ajouter ou actualiser ${missing} défis de la liste de départ`;
             more.addEventListener('click', stockStarterChallenges);
-            mount.appendChild(more);
+            rows.push({ key: 'starter', value: missing, build: () => more });
         }
+        LanRuntime.keyedChildren(mount, rows);
+        categories.forEach(({ key, items }) => {
+            const grid = mount.__lanRows.get(key).node.querySelector('.shop-grid');
+            LanRuntime.keyedChildren(grid, items.map(challenge => ({
+                key: challenge.id,
+                value: [challenge, user.uid, window.currentUserIsGamemaster, claimState(globalQuests, challenge, user.uid), challengeGrantedCount(globalQuests, challenge.id)],
+                build: () => buildChallengeCard(challenge, user)
+            })));
+        });
     }
 
     function editChallenge(challenge) {
@@ -9041,6 +8936,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!values) return;
             db.ref('lan/claims').push().set({
                 challengeId: challenge.id,
+                ...LanRuntime.claimQuote(challenge),
                 title: challenge.title || 'Défi',
                 zl: Number(challenge.zl) || 0,
                 xp: Number(challenge.xp) || 0,
@@ -9485,63 +9381,16 @@ document.addEventListener('DOMContentLoaded', () => {
     function buyItem(itemId, item, quantity, targetUid, targetName) {
         const user = auth.currentUser;
         if (!user) return Promise.resolve();
-
-        const count = Math.max(1, Math.floor(Number(quantity) || 1));
-        const price = Number(item.price) || 0;
-        const storable = isInventoryCatalogItem(item);
-        const update = {};
-        const purchaseIds = [];
-
-        for (let i = 0; i < count; i += 1) {
-            const purchaseId = db.ref('lan/economy/purchases').push().key;
-            const entryId = db.ref('lan/economy/ledger').push().key;
-            purchaseIds.push(purchaseId);
-
-            update['lan/economy/ledger/' + entryId] = {
-                uid: user.uid, delta: -price, type: 'purchase', itemId: itemId,
-                reason: item.name || 'Achat', refId: purchaseId,
-                ts: firebase.database.ServerValue.TIMESTAMP
-            };
-            const receipt = {
-                itemId: itemId,
-                itemName: item.name || 'Article',
-                itemDescription: item.description || '',
-                itemCategory: item.category || 'fun',
-                price: price,
-                uid: user.uid,
-                userName: user.displayName || 'Un joueur',
-                targetUid: targetUid || null,
-                targetName: targetName || null,
-                status: 'granted',
-                ts: firebase.database.ServerValue.TIMESTAMP
-            };
-            if (storable) {
-                receipt.storable = true;
-                receipt.inventoryStatus = 'ready';
-                receipt.inventoryOwnerUid = user.uid;
-            }
-            update['lan/economy/purchases/' + purchaseId] = receipt;
-        }
-
-        if (isPackItem(item)) purchaseIds.forEach(id => sealedQuietly.add(id));
-
-        return db.ref().update(update)
-            .then(() => {
-                if (isPackItem(item)) {
-                    showToast(count > 1
-                        ? `${count} boosters achetés ! Ils vous attendent dans la collection.`
-                        : 'Booster acheté ! Il vous attend dans la collection.', 'success');
-                } else if (storable) {
-                    showToast(`${item.name || 'Article'}${count > 1 ? ' ×' + count : ''} ajouté à votre inventaire.`, 'success');
-                } else {
-                    showToast(`${item.name || 'Article'}${count > 1 ? ' ×' + count : ''} : c'est à vous !`, 'success');
-                }
-                if (targetUid && targetUid !== user.uid) {
-                    sendNotification(targetUid,
-                        `${user.displayName || 'Quelqu\'un'} vous joue « ${item.name || 'un handicap'} »`, 'info');
-                }
-            })
-            .catch(err => showToast('Erreur : ' + err.message, 'error'));
+        const count = Math.max(1, Math.min(50, Math.floor(Number(quantity) || 1)));
+        return LanRuntime.sendCommand(user, globalSettings, 'buy', { itemId, quantity: count, expectedPrice: Number(item.price) || 0, targetUid: targetUid || null })
+            .then(desktopSession.guard(result => {
+                if (!LanRuntime.takeCommandFeedback(result)) return;
+                if (isPackItem(item)) (result.purchaseIds || []).forEach(id => sealedQuietly.add(id));
+                showToast((item.name || 'Article') + (count > 1 ? ' ×' + count : '') + ' acheté.', 'success');
+                if (targetUid && targetUid !== user.uid) sendNotification(targetUid,
+                    (user.displayName || 'Un joueur') + ' te joue « ' + (item.name || 'un handicap') + ' »', 'info');
+            }))
+            .catch(desktopSession.guard(error => showToast('Erreur : ' + error.message, 'error')));
     }
 
     function requestPurchase(itemId, item) {
@@ -9572,7 +9421,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Tout le reste s'achète en quantité. Un seul exemplaire possible ? On
         // ne fait pas perdre un écran pour choisir « 1 ».
-        const max = affordableCount(itemId, item);
+        const max = Math.min(50, affordableCount(itemId, item));
         if (max <= 1) {
             askConfirm(`Acheter « ${item.name} » pour ${formatPoints(item.price)} ?`,
                 { title: '🛍️ Boutique' }).then(ok => { if (ok) buyItem(itemId, item, 1, null, null); });
@@ -9709,7 +9558,7 @@ document.addEventListener('DOMContentLoaded', () => {
             cancel.className = 'gold-link-btn';
             cancel.textContent = 'Annuler';
             cancel.addEventListener('click', () => {
-                db.ref('lan/economy/purchases/' + p.id).remove()
+                LanRuntime.sendCommand(auth.currentUser, globalSettings, 'purchase-cancel', { purchaseId: p.id })
                     .then(() => showToast('Demande annulée.', 'success'))
                     .catch(err => showToast('Erreur : ' + err.message, 'error'));
             });
@@ -10513,7 +10362,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const packs = Object.keys(globalTcg.packs || {}).length;
-        const cards = tcgCards(globalTcg).length;
+        const cards = tcgView().cards.length;
         const trades = Object.keys(globalTcg.trades || {}).length;
         if (!packs && !cards && !trades) {
             showToast('Les collections des joueurs sont déjà vides.', 'success');
@@ -10580,7 +10429,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const preview = Object.keys(buildCardSet(scores, pool)).length;
 
         const doomedPacks = Object.keys(globalTcg.packs || {}).length;
-        const doomedCards = tcgCards(globalTcg).length;
+        const doomedCards = tcgView().cards.length;
 
         const ok = await askConfirm(
             force
@@ -10922,7 +10771,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const quiet = sealedQuietly.has(purchase.id);
         db.ref('lan/tcg/packs/' + purchase.id).set({
             uid: user.uid,
-            setId: setId,
+            setId: purchase.setId || setId,
             status: 'sealed',
             sealedAt: firebase.database.ServerValue.TIMESTAMP,
             origin: 'shop',
@@ -11782,10 +11631,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     function resolveTrade(trade, status) {
-        db.ref('lan/tcg/trades/' + trade.id).update({
-            status: status,
-            resolvedAt: firebase.database.ServerValue.TIMESTAMP
-        })
+        LanRuntime.sendCommand(auth.currentUser, globalSettings, 'trade-resolve', { tradeId: trade.id, status })
             .then(() => showToast(status === 'accepted' ? 'Échange conclu !' : 'C\'est noté.', 'success'))
             .catch(err => showToast('Erreur : ' + err.message, 'error'));
     }

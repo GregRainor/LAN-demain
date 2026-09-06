@@ -29,7 +29,7 @@ async function resolveSteamId(identifier, apiKey) {
     if (identifier.type === 'id') return identifier.value;
 
     const url = `https://api.steampowered.com/ISteamUser/ResolveVanityURL/v1/?key=${apiKey}&vanityurl=${encodeURIComponent(identifier.value)}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
     if (!res.ok) return null;
     const data = await res.json();
     return data?.response?.success === 1 ? data.response.steamid : null;
@@ -40,7 +40,7 @@ async function resolveSteamId(identifier, apiKey) {
 // sous le nom de celui qui l'a ajoutée.
 async function fetchProfile(steamId, apiKey) {
     const url = `https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=${apiKey}&steamids=${steamId}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
     if (!res.ok) return null;
     const data = await res.json();
     const player = data?.response?.players?.[0];
@@ -58,7 +58,8 @@ export default async function handler(request, response) {
     // Consomme STEAM_API_KEY : origine + rate-limit
     if (guard(request, response, { limit: 60, strict: true })) return;
 
-    const { profile } = request.query;
+    response.setHeader('Cache-Control', 'no-store');
+    const { profile, refresh } = request.query;
 
     if (!profile) {
         return response.status(400).json({ error: 'Un profil Steam est requis' });
@@ -80,7 +81,7 @@ export default async function handler(request, response) {
         }
 
         const libraryUrl = `https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key=${apiKey}&steamid=${steamId}&include_appinfo=true&include_played_free_games=true`;
-        const libRes = await fetch(libraryUrl);
+        const libRes = await fetch(libraryUrl, { signal: AbortSignal.timeout(10000) });
         if (!libRes.ok) {
             return response.status(libRes.status).json({ error: 'Erreur de l\'API Steam' });
         }
@@ -92,7 +93,7 @@ export default async function handler(request, response) {
         const steamProfile = await fetchProfile(steamId, apiKey);
 
         // GetOwnedGames renvoie un objet vide quand le profil est privé
-        if (!Array.isArray(games)) {
+        if (!Array.isArray(games) && libData?.response?.game_count !== 0) {
             return response.status(200).json({
                 steamId,
                 personaName: steamProfile?.personaName || null,
@@ -101,7 +102,7 @@ export default async function handler(request, response) {
             });
         }
 
-        response.setHeader('Cache-Control', CACHE_HEADER);
+        response.setHeader('Cache-Control', refresh === '1' ? 'no-store' : CACHE_HEADER);
 
         return response.status(200).json({
             steamId,
@@ -109,8 +110,8 @@ export default async function handler(request, response) {
             avatar: steamProfile?.avatar || null,
             profileUrl: steamProfile?.profileUrl || null,
             privateProfile: false,
-            gameCount: games.length,
-            games: games.map(g => ({
+            gameCount: (games || []).length,
+            games: (games || []).map(g => ({
                 appId: g.appid,
                 name: g.name,
                 playtimeMinutes: g.playtime_forever || 0

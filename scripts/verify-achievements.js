@@ -147,19 +147,22 @@ assert.strictEqual(recap.totalChallenges, 3, 'Recap challenges must ignore claim
 assert.deepStrictEqual(recap.challenger, { uids: ['alice'], value: 2 });
 assert.deepStrictEqual(recap.rankings.earned, [
     { uid: 'alice', value: 120, rank: 1 },
-    { uid: 'bob', value: 120, rank: 1 }
+    { uid: 'bob', value: 120, rank: 1 },
+    { uid: 'greg-admin', value: 0, rank: 3 }, { uid: 'zero', value: 0, rank: 3 }
 ], 'Credits validated by an admin must remain attributed to their requesting players');
 assert.deepStrictEqual(recap.rankings.spent, [
     { uid: 'alice', value: 40, rank: 1 },
-    { uid: 'bob', value: 40, rank: 1 }
+    { uid: 'bob', value: 40, rank: 1 },
+    { uid: 'greg-admin', value: 0, rank: 3 }, { uid: 'zero', value: 0, rank: 3 }
 ], 'Purchases validated by an admin must remain attributed to their requesting players');
 assert.deepStrictEqual(recap.rankings.challenges, [
     { uid: 'alice', value: 2, rank: 1 },
-    { uid: 'bob', value: 1, rank: 2 }
+    { uid: 'bob', value: 1, rank: 2 },
+    { uid: 'greg-admin', value: 0, rank: 3 }, { uid: 'zero', value: 0, rank: 3 }
 ], 'Challenges must rank claim.uid, never resolvedBy');
-assert(!recap.rankings.earned.some(row => row.uid === 'greg-admin'));
-assert(!recap.rankings.spent.some(row => row.uid === 'greg-admin'));
-assert(!recap.rankings.challenges.some(row => row.uid === 'greg-admin'));
+assert.equal(recap.rankings.earned.find(row => row.uid === 'greg-admin').value, 0, 'Validation does not credit the admin; zero-score players remain visible');
+assert.equal(recap.rankings.spent.find(row => row.uid === 'greg-admin').value, 0, 'Validation does not credit the admin; zero-score players remain visible');
+assert.equal(recap.rankings.challenges.find(row => row.uid === 'greg-admin').value, 0, 'Validation does not credit the admin; zero-score players remain visible');
 assert.strictEqual(recap.collector, null, 'An absent set must not create an irrelevant collection badge');
 const emptyRecap = plain(ach.lanRecapHighlights({}, {}, ['zero']));
 assert.strictEqual(emptyRecap.earner, null);
@@ -365,7 +368,7 @@ for (const client of [desktop, mobile]) {
         'Automatic grants must wait for the XP journal before calculating pending awards');
     assert(!client.includes('.set(Number(entry.award.ts)'),
         'Closing a ceremony must not be the first acknowledgement write');
-    assert(client.includes('tcgArchive: archivedTcg'), 'New LAN history must include the complete TCG archive');
+    assert(client.includes("'new-lan'") && fs.readFileSync(path.join(root, 'server/lifecycle.cjs'), 'utf8').includes('tcgArchive:core.tcgArchiveSnapshot(snapshot.tcg)'), 'New LAN history must include the complete TCG archive');
 }
 assert(desktopHtml.includes('id="tcg-set-view"') && desktopHtml.includes('id="btn-reset-player-cards"'));
 assert(mobileHtml.includes('id="m-set-view"') && mobileHtml.includes('id="m-reset-player-cards"'));
@@ -382,8 +385,7 @@ for (const family of ['commerce', 'collection', 'legacy', 'challenge', 'vote', '
     assert(desktopCss.includes(`data-ach-family="${family}"`), `Desktop reveal theme missing: ${family}`);
     assert(mobileCss.includes(`data-ach-family="${family}"`), `Mobile reveal theme missing: ${family}`);
 }
-assert(desktop.includes('isXpAwardRevoked(globalXp, awardId)'));
-assert(mobile.includes('isXpAwardRevoked(state.xp, awardId)'));
+assert(fs.readFileSync(path.join(root, 'server/lifecycle.cjs'), 'utf8').includes('core.isXpAwardRevoked(lan.xp,key)'), 'Server closure must preserve explicit achievement revocations');
 const userRules = rules.rules.lan.users['$uid'];
 for (const field of ['equippedTitleId', 'featuredAchievement1', 'featuredAchievement2', 'featuredAchievement3']) {
     assert(userRules[field]['.write'].includes("val() === 'admin'"), `${field} must allow admin cleanup`);

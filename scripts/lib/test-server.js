@@ -18,6 +18,18 @@ async function startTestServer({ apiMode = 'fixture', emulator = false } = {}) {
     const manifest = JSON.parse(fs.readFileSync(path.join(output, 'build-manifest.json'), 'utf8'));
     const allowed = new Set([...manifest.files.map(row => '/' + row.path), '/build-manifest.json']);
     const vercel = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8'));
+    let commandHandler;
+    if (emulator) {
+        const { createCommandHandler } = await import(pathToFileURL(path.join(root, 'api/commands.js')).href);
+        const { emulatorConfig } = require('../../server/firebase-rest.cjs');
+        commandHandler = createCommandHandler({ configFactory: () => emulatorConfig({ ...process.env, LAN_COMMANDS_TEST: '1' }),
+            originGuard(req, res) {
+                const origin = req.headers.origin || req.headers.referer;
+                if (origin && new URL(origin).host === req.headers.host) return false;
+                res.status(403).json({ error: 'Test origin rejected' }); return true;
+            }
+        });
+    }
     const server = http.createServer(async (req, res) => {
         try {
             const requestUrl = new URL(req.url, 'http://127.0.0.1');
@@ -30,6 +42,14 @@ async function startTestServer({ apiMode = 'fixture', emulator = false } = {}) {
                 res.setHeader(header.key, value);
             }
             res.setHeader('Cache-Control', 'no-store');
+            if (emulator && requestUrl.pathname === '/api/commands') {
+                res.status = code => { res.statusCode = code; return res; };
+                res.json = value => { res.setHeader('Content-Type', MIME['.json']); res.end(JSON.stringify(value)); return res; };
+                const chunks = []; let length = 0;
+                for await (const chunk of req) { length += chunk.length; if (length > 8192) { res.status(413).json({error:'Body too large'}); return; } chunks.push(chunk); }
+                req.body = Buffer.concat(chunks).toString();
+                await commandHandler(req,res); return;
+            }
             if (req.method !== 'GET' && req.method !== 'HEAD') {
                 res.writeHead(405); res.end('Method not allowed'); return;
             }

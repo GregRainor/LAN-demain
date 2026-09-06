@@ -15,6 +15,7 @@
     <script defer src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js" integrity="sha384-fuqdSwJXSvcAuKu5FbSJcHqHK474liv5ji8tuDnHz1rpfrnuXZPdM0oRaSK6c95L" crossorigin="anonymous"></script>
 
     <link rel="stylesheet" href="mobile.css?v=20260901-trade-workspace">
+    <link rel="stylesheet" href="preparation.css">
 </head>
 
 <body>
@@ -79,6 +80,7 @@
                     <p class="m-editorial__copy" id="m-editorial-copy">Retrouvez ici le prochain chapitre de la LAN.</p>
                 </section>
 
+                <button id="m-preparation" class="m-btn m-btn--quiet" type="button">✓ Préparer ma LAN</button>
                 <div class="m-overview" id="m-overview" aria-label="Résumé de la phase">
                     <div class="m-overview__stat"><strong id="m-overview-value-1">—</strong><span id="m-overview-label-1">Joueurs</span></div>
                     <div class="m-overview__stat"><strong id="m-overview-value-2">—</strong><span id="m-overview-label-2">Jeux</span></div>
@@ -346,6 +348,7 @@
                     </div>
                     <input class="m-input" type="search" id="m-biblio-search" placeholder="Chercher dans les bibliothèques"
                         aria-label="Chercher dans les bibliothèques">
+                    <div id="m-gamepass-status" role="status" aria-live="polite"></div>
                     <div id="m-biblio-list"></div>
                 </div>
             </section>
@@ -896,6 +899,8 @@
 
     <script defer src="config.js"></script>
     <script defer src="core.js?v=20260901-trade-workspace"></script>
+    <script defer src="runtime.js"></script>
+    <script defer src="preparation.js"></script>
     <script defer src="sound.js"></script>
     <script defer src="mobile.js?v=20260901-trade-workspace"></script>
 </body>

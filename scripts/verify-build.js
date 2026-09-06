@@ -59,7 +59,7 @@ test('only the explicit public resources enter dist', () => {
     build({ root, env: { ...fixtureEnv, STEAM_API_KEY: 'PRIVATE_SERVER_SECRET_SENTINEL' } });
     const expected = [
         'desktop.html', 'm.html', 'style.css', 'desktop-v2.css', 'mobile.css',
-        'core.js', 'newScript.js', 'mobile.js', 'sound.js', 'favicon.png',
+        'core.js', 'runtime.js', 'preparation.js', 'preparation.css', 'newScript.js', 'mobile.js', 'sound.js', 'favicon.png',
         'config.js', 'build-manifest.json'
     ].sort();
     assert.deepEqual(fs.readdirSync(path.join(root, 'dist')).sort(), expected);

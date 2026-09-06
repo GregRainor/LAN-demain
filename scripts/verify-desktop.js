@@ -92,7 +92,7 @@ assert(/@keyframes recap-badge-in/.test(baseCss)
     && /prefers-reduced-motion[\s\S]*\.recap-award/.test(baseCss),
     'Desktop recap badges need an accessible motion treatment');
 
-assert(/const activeValueWatches = \[\]/.test(script) && /function stopValueWatches\(\)/.test(script), 'Firebase value listeners must be tracked for logout teardown');
+assert(script.includes('desktopSession.listen(ref, snapshot => {') && script.includes('handler(snapshot);') && script.includes('desktopSession.stop()'), 'Firebase listeners must use the shared session scope; browser tests verify teardown across auth cycles');
 assert(/stopValueWatches\(\);[\s\S]{0,240}await auth\.signOut\(\)/.test(script), 'Logout must detach Firebase listeners before removing authentication');
 assert(/globalPolls = \{\};\s*globalFoodRuns = \{\};\s*globalInstalled = \{\};\s*announcedPolls\.clear\(\)/.test(script), 'Logout must clear stale countdown and checklist data');
 assert(/if \(leftSidebar\) leftSidebar\.style\.display = 'none'/.test(script), 'The hidden voting admin rail must not reserve space for players');
@@ -302,15 +302,10 @@ assert(/VAINQUEUR DES VOTES/.test(html) && /À INSTALLER/.test(html) && /PROGRAM
    checklist est déclarative, chacun ne coche que la sienne. Le nœud est neuf,
    donc les règles Firebase doivent voyager avec — une mise en ligne Vercel ne
    les publie pas, et sans elles la coche est refusée en silence. */
-assert(/function renderWaitingInstall/.test(script)
-    && /db\.ref\('lan\/installed\/' \+ user\.uid \+ '\/' \+ key\)/.test(script),
-    'Readiness must be a personal declaration, not a guess from the Steam library');
-assert(/"installed":\s*\{[\s\S]{0,700}"\$uid":\s*\{\s*"\.write":\s*"auth != null && \(\$uid === auth\.uid/.test(rules),
-    'lan/installed must be writable only by its own player');
-assert(/"\$game_key":\s*\{\s*"\.validate":\s*"!newData\.exists\(\) \|\| newData\.isBoolean\(\)"/.test(rules),
-    'lan/installed entries must be booleans');
-assert(/installed:\s*null/.test(core) && /newLanResetUpdates/.test(script),
-    'A new LAN must start from an empty install checklist');
+assert(/function renderWaitingInstall/.test(script) && script.includes("db.ref('lan/checklists/'"),
+    'Desktop installed games must share the per-LAN personal checklist');
+assert(JSON.parse(rules).rules.lan.checklists.$lanId.personal.$uid.$item['.write'].includes('auth.uid === $uid'),
+    'Personal checklist entries are writable only by their player');
 assert(!/renderMarquee/.test(script) && !/marquee/.test(html) && !/marquee/.test(baseCss),
     'The scrolling backdrop was hidden in every phase: it must be gone, not hidden');
 
@@ -401,10 +396,12 @@ assert(/const credit = Math\.max\(0, xpForLevel\(wanted\) - earned\)/.test(scrip
     'A starting credit may never be negative: earned experience is not taken back');
 assert(rules.includes("newData.child('delta').val() >= 0"),
     'Firebase must keep refusing negative experience');
-// Réécrire le crédit passe par le .write admin du nœud parent : la règle
-// enfant est en création seule, et seul un admin peut donc le corriger.
-assert(/"xp":\s*\{\s*"\.read"[^}]*"\.write":\s*"auth != null && \(root\.child\('lan\/roles'\)/.test(rules),
-    'Only an admin may rewrite a starting credit');
+// L'autorisation admin porte désormais sur l'award ; le parent ne donne plus
+// un droit implicite de suppression de tout le journal.
+const xpRules = JSON.parse(rules).rules.lan.xp;
+assert.equal(xpRules['.write'], false, 'XP parent must not bypass award protection');
+assert(xpRules.awards.$award_id['.write'].includes("(!data.exists() && root.child('lan/roles').child(auth.uid).val() === 'gamemaster')"),
+    'Gamemasters may create awards; rewriting a starting credit remains admin-only');
 
 /* --- Les sondages ---------------------------------------------------------
    Une option est une ligne de scrutin : nom à gauche, score aligné à droite.
@@ -439,7 +436,7 @@ assert(/function missingStarterChallenges/.test(core)
     'Seeding twice must not duplicate the starter list');
 // Une réclamation appartient à la soirée où elle a été faite : la file « à
 // valider » traînait sinon d'une LAN à l'autre, pastille de rail comprise.
-assert(/claims:\s*null/.test(core) && /newLanResetUpdates/.test(script),
+assert(/claims:\s*null/.test(core) && /LanRuntime.sendCommand[\s\S]*'new-lan'/.test(script),
     'A new LAN must start from an empty claims queue');
 
 /* ==========================================================================

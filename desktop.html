@@ -13,6 +13,7 @@
 
     <link rel="stylesheet" href="style.css?v=20260901-trade-workspace">
     <link rel="stylesheet" href="desktop-v2.css?v=20260901-trade-workspace">
+    <link rel="stylesheet" href="preparation.css">
 </head>
 
 <body>
@@ -103,6 +104,7 @@
 
         <aside class="desktop-sidebar" aria-label="Navigation principale">
             <nav class="desktop-nav">
+                <button id="desktop-preparation" class="desktop-nav__item" type="button"><span class="desktop-nav__icon" aria-hidden="true">✓</span><span>Préparer ma LAN</span></button>
                 <button type="button" class="desktop-nav__item active" data-desktop-destination="home">
                     <span class="desktop-nav__icon" aria-hidden="true">▣</span><span>La soirée</span>
                 </button>
@@ -2049,6 +2051,8 @@
 
     <script defer src="config.js"></script>
     <script defer src="core.js?v=20260901-trade-workspace"></script>
+    <script defer src="runtime.js"></script>
+    <script defer src="preparation.js"></script>
     <script defer src="sound.js"></script>
     <script defer src="newScript.js?v=20260901-trade-workspace"></script>
 </body>
