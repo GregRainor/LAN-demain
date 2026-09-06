@@ -23,3 +23,11 @@ dist/
 
 # Fichiers système Windows
 Thumbs.db
+
+# Local G0 tooling, private snapshots and test output
+.local/
+test-results/
+playwright-report/
+*-debug.log
+
+.dist-build-*/

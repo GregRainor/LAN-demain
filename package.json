@@ -3,6 +3,22 @@
   "version": "1.0.0",
   "scripts": {
     "build": "node build-config.js",
-    "test": "node scripts/verify-desktop.js && node scripts/verify-mobile.js && node scripts/verify-voting.js && node scripts/verify-achievements.js && node scripts/verify-calendar.js && node scripts/verify-deals.js"
-  }
+    "test": "node scripts/verify-desktop.js && node scripts/verify-mobile.js && node scripts/verify-voting.js && node scripts/verify-achievements.js && node scripts/verify-calendar.js && node scripts/verify-deals.js",
+    "test:build": "node --test scripts/verify-build.js",
+    "test:emulator": "node scripts/run-emulators.js verify",
+    "test:setup-browser": "node scripts/setup-test-browser.js",
+    "test:http": "node scripts/verify-http.js",
+    "test:browser": "node scripts/run-emulators.js browser",
+    "test:snapshot": "node --test scripts/verify-snapshot.js",
+    "test:private-restore": "node scripts/run-emulators.js restore",
+    "test:g0": "node scripts/run-g0.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "firebase-tools": "15.29.0"
+  },
+  "engines": {
+    "node": "24.x"
+  },
+  "packageManager": "pnpm@11.19.0"
 }

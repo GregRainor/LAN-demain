@@ -1,6 +1,6 @@
 {
     "buildCommand": "node build-config.js",
-    "outputDirectory": ".",
+    "outputDirectory": "dist",
     "headers": [
         {
             "source": "/(.*)",

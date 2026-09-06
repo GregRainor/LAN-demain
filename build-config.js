@@ -1,62 +1,125 @@
-const fs = require('fs');
-const path = require('path');
+'use strict';
 
-const config = `
-const firebaseConfig = {
-  apiKey: "${process.env.FIREBASE_API_KEY || ''}",
-  authDomain: "${process.env.FIREBASE_AUTH_DOMAIN || ''}",
-  databaseURL: "${process.env.FIREBASE_DATABASE_URL || ''}",
-  projectId: "${process.env.FIREBASE_PROJECT_ID || ''}",
-  storageBucket: "${process.env.FIREBASE_STORAGE_BUCKET || ''}",
-  messagingSenderId: "${process.env.FIREBASE_MESSAGING_SENDER_ID || ''}",
-  appId: "${process.env.FIREBASE_APP_ID || ''}"
-};
-const ADMIN_UID = "${process.env.ADMIN_UID || ''}";
-`;
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
 
-fs.writeFileSync('config.js', config);
-console.log('config.js generated from environment variables.');
-
-/* Le site est servi depuis la racine du dépôt (`outputDirectory: "."`), donc
-   TOUT fichier présent ici devient une URL publique. On l'a vérifié en direct :
-   /database.rules.json, /api/_guard.js et /SECURITY.md répondaient 200 en clair.
-   Aucun secret ne fuyait — .env n'est pas versionné — mais ça offrait le modèle
-   d'autorisation complet, l'ADMIN_UID et la logique de la garde d'origine,
-   commentaires compris.
-
-   On fait donc le ménage ici plutôt que dans un .vercelignore : ce script EST
-   la commande de build, il ne peut pas s'exclure lui-même d'une liste
-   d'ignorés, et Vercel ramasse le dossier une fois le build terminé.
-
-   Deux fichiers ne peuvent PAS être effacés ici et sont donc traités par une
-   redirection dans vercel.json : `package.json`, dont Vercel se sert après le
-   build pour empaqueter les fonctions, et `api/_guard.js`, que les fonctions
-   importent au démarrage.
-
-   Ne jamais mettre ici un fichier dont l'application a besoin au chargement. */
-const PRIVATE = [
-    'database.rules.json',
-    'config.example.js',
-    'build-config.js',
-    'AGENTS.md',
-    'README.md',
-    'SECURITY.md',
-    'SECURITY-TO-CHECK.md',
-    'security_check.md',
-    'CARTES.md',
-    'TCG-PLAN.md',
-    'TITLES.md',
-    'scripts',
-    'design',
-    'docs',
-    '.codex-remote-attachments'
+// Only these browser resources may enter the public output. api/ remains at
+// the project root for Vercel's function builder; it is never a static asset.
+const PUBLIC_ASSETS = Object.freeze([
+    'desktop.html', 'm.html', 'style.css', 'desktop-v2.css', 'mobile.css',
+    'core.js', 'newScript.js', 'mobile.js', 'sound.js', 'favicon.png'
+]);
+const CONFIG_KEYS = Object.freeze({
+    apiKey: 'FIREBASE_API_KEY',
+    authDomain: 'FIREBASE_AUTH_DOMAIN',
+    databaseURL: 'FIREBASE_DATABASE_URL',
+    projectId: 'FIREBASE_PROJECT_ID',
+    storageBucket: 'FIREBASE_STORAGE_BUCKET',
+    messagingSenderId: 'FIREBASE_MESSAGING_SENDER_ID',
+    appId: 'FIREBASE_APP_ID'
+});
+const REQUIRED = [
+    'FIREBASE_API_KEY', 'FIREBASE_AUTH_DOMAIN', 'FIREBASE_DATABASE_URL',
+    'FIREBASE_PROJECT_ID', 'FIREBASE_APP_ID', 'ADMIN_UID'
 ];
 
-let removed = 0;
-for (const entry of PRIVATE) {
-    const target = path.join(__dirname, entry);
-    if (!fs.existsSync(target)) continue;
-    fs.rmSync(target, { recursive: true, force: true });
-    removed++;
+function sha256(bytes) {
+    return crypto.createHash('sha256').update(bytes).digest('hex');
 }
-console.log(`${removed} fichier(s) de développement retiré(s) du déploiement.`);
+
+function generateConfig(env) {
+    const missing = REQUIRED.filter(key => typeof env[key] !== 'string' || !env[key].trim());
+    if (missing.length) throw new Error('Missing required build variables: ' + missing.join(', '));
+    if (!/^[a-z0-9.-]+$/i.test(env.FIREBASE_AUTH_DOMAIN)) {
+        throw new Error('FIREBASE_AUTH_DOMAIN must be a hostname, without a URL scheme or path.');
+    }
+    let database;
+    try { database = new URL(env.FIREBASE_DATABASE_URL); }
+    catch { throw new Error('FIREBASE_DATABASE_URL must be a valid HTTPS Firebase database URL.'); }
+    if (database.protocol !== 'https:' || database.username || database.password
+        || database.search || database.hash || (database.pathname !== '/' && database.pathname !== '')
+        || !/\.(firebaseio\.com|firebasedatabase\.app)$/.test(database.hostname)) {
+        throw new Error('FIREBASE_DATABASE_URL must identify an HTTPS Firebase database root.');
+    }
+    if (!/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(env.FIREBASE_PROJECT_ID)) {
+        throw new Error('FIREBASE_PROJECT_ID is not a valid project identifier.');
+    }
+    if (env.ADMIN_UID.length > 128) throw new Error('ADMIN_UID exceeds the Firebase UID length limit.');
+    const config = Object.fromEntries(Object.entries(CONFIG_KEYS).map(([key, variable]) => [key, env[variable] || '']));
+    // These values are public browser configuration, not server credentials.
+    // JSON serialization prevents quotes/newlines from becoming JavaScript.
+    const serialize = value => JSON.stringify(value, null, 2)
+        .replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+    return 'const firebaseConfig = ' + serialize(config) + ';\n'
+        + 'const ADMIN_UID = ' + serialize(env.ADMIN_UID) + ';\n';
+}
+
+function assertGeneratedPath(root, target, kind) {
+    const expectedParent = fs.realpathSync(root);
+    const absolute = path.resolve(target);
+    if (path.dirname(absolute) !== expectedParent
+        || (kind === 'output' ? path.basename(absolute) !== 'dist'
+            : !/^\.dist-build-[a-zA-Z0-9]+$/.test(path.basename(absolute)))) {
+        throw new Error('Refusing to modify a path outside the generated build output.');
+    }
+    if (fs.existsSync(absolute) && fs.lstatSync(absolute).isSymbolicLink()) {
+        throw new Error('Refusing a symbolic link as generated build output.');
+    }
+    return absolute;
+}
+
+function build({ root = __dirname, env = process.env } = {}) {
+    root = fs.realpathSync(root);
+    const config = generateConfig(env); // Fail before changing a previous output.
+    const resources = new Map();
+    for (const name of PUBLIC_ASSETS) {
+        const source = path.join(root, name);
+        if (!fs.lstatSync(source).isFile() || fs.lstatSync(source).isSymbolicLink()) {
+            throw new Error('Public asset must be a regular source file: ' + name);
+        }
+        resources.set(name, fs.readFileSync(source));
+    }
+    resources.set('config.js', Buffer.from(config));
+    const hashes = new Map([...resources].map(([name, bytes]) => [name, sha256(bytes)]));
+    for (const name of ['desktop.html', 'm.html']) {
+        const html = resources.get(name).toString('utf8').replace(
+            /\b(src|href)="([^"#?]+)(?:\?[^"#]*)?"/g,
+            (match, attribute, resource) => hashes.has(resource)
+                ? attribute + '="' + resource + '?v=' + hashes.get(resource).slice(0, 16) + '"'
+                : match
+        );
+        resources.set(name, Buffer.from(html));
+    }
+    const manifest = [...resources].map(([name, bytes]) => ({
+        path: name, bytes: bytes.length, sha256: sha256(bytes)
+    }));
+    const buildId = sha256(JSON.stringify(manifest)).slice(0, 20);
+    const output = assertGeneratedPath(root, path.join(root, 'dist'), 'output');
+    const stage = assertGeneratedPath(root, fs.mkdtempSync(path.join(root, '.dist-build-')), 'stage');
+    try {
+        for (const [name, bytes] of resources) fs.writeFileSync(path.join(stage, name), bytes);
+        fs.writeFileSync(path.join(stage, 'build-manifest.json'), JSON.stringify({ buildId, files: manifest }, null, 2) + '\n');
+        // Both resolved paths are checked immediately before removing/moving
+        // generated files. No repository source or API directory is touched.
+        assertGeneratedPath(root, output, 'output');
+        if (fs.existsSync(output)) fs.rmSync(output, { recursive: true });
+        assertGeneratedPath(root, stage, 'stage');
+        fs.renameSync(stage, output);
+    } finally {
+        assertGeneratedPath(root, stage, 'stage');
+        if (fs.existsSync(stage)) fs.rmSync(stage, { recursive: true });
+    }
+    return { buildId, output, files: manifest.length + 1 };
+}
+
+if (require.main === module) {
+    try {
+        const result = build();
+        console.log('Public build ' + result.buildId + ': ' + result.files + ' files in dist/. Sources preserved.');
+    } catch (error) {
+        console.error('Build failed: ' + error.message);
+        process.exitCode = 1;
+    }
+}
+module.exports = { build, generateConfig, PUBLIC_ASSETS, REQUIRED };

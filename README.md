@@ -1,5 +1,7 @@
 # LAN Demain 🚀
 
+> Développement — 6 septembre 2026 : le build produit désormais `dist/`. La procédure actuelle de test et les limites de validation figurent dans le [compte rendu G0](docs/engineering/G0-2026-09-06.md). Les instructions et affirmations de sécurité historiques ci-dessous restent à reprendre avant distribution.
+
 ## Le Sélecteur de Jeux Ultime pour votre Prochaine LAN Party
 
 **LAN Demain** est une application web complète conçue pour simplifier l'organisation de votre prochaine LAN. Fini les discussions interminables sur Discord ou les sondages qui n'en finissent plus ! Chaque participant vote pour ses jeux préférés, et l'application calcule et affiche en temps réel le classement des jeux les plus populaires, le tout dans un tableau de bord dynamique et sécurisé.
