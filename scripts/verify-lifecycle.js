@@ -1,0 +1,68 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('fs'),path=require('path');
+const {databaseRequest,signInUser}=require('./lib/emulator');
+const {makeLan}=require('./fixtures/lan');
+const {emulatorConfig,createStore}=require('../server/firebase-rest.cjs');
+const {executeLifecycle}=require('../server/lifecycle.cjs');
+process.env.LAN_COMMANDS_TEST='1';
+(async()=>{
+ const a=await signInUser('cycle-admin'),b=await signInUser('cycle-second'),p=await signInUser('cycle-player');
+ const actors=[{uid:a.uid,idToken:a.token},{uid:b.uid,idToken:b.token}],stores=[createStore(emulatorConfig()),createStore(emulatorConfig())];
+ const fixture=makeLan({admin:a.uid,player:p.uid});fixture.lan.roles[b.uid]='admin';
+ const seed=()=>databaseRequest('',{method:'PUT',data:fixture,owner:true});
+ const cmd=(kind,operationId,payload={})=>({kind,operationId,payload,lanId:'g0-round'});
+ const outcomes=[];
+ for(const step of ['closing','frozen-economy','frozen-tcg','awards','snapshot','finished']) {
+  await seed();let thrown=false;
+  await assert.rejects(()=>executeLifecycle(stores[0],actors[0],cmd('close','close-'+step),{onStep:async at=>{if(at===step&&!thrown){thrown=true;throw Error('Simulated interruption');}}}),/Simulated interruption/);
+  await executeLifecycle(stores[1],actors[1],cmd('close','resume-'+step));
+  const lan=(await databaseRequest('lan',{owner:true})).body;
+  assert.equal(lan.settings.lanFinished,true);assert.equal(lan.history['g0-round'].snapshot.schemaVersion,2);
+  assert.equal(Object.keys(lan.history).filter(key=>key==='g0-round').length,1);
+  assert.ok(Object.values(lan.xp.awards).some(row=>row.type==='attendance'&&row.uid===p.uid));
+  outcomes.push(step);
+ }
+ const before=(await stores[0].get('lan/history/g0-round')).snapshot;
+ for(const token of [a.token,p.token])assert.equal((await databaseRequest('lan/history/g0-round/snapshot/closedAt',{method:'PUT',data:1,token})).status,401,'Archives are immutable through client credentials');
+ const libraries=await stores[0].get('lan/steamLibraries');
+ const newCommand=cmd('new-lan','next',{name:'LAN suivante',timeZone:'Europe/Paris'});
+ await executeLifecycle(stores[0],actors[0],newCommand);
+ const current=await stores[0].get('lan');
+ assert.equal(current.settings.phase,'votes');assert.notEqual(current.settings.lanId,'g0-round');
+ assert.deepEqual(current.history['g0-round'].snapshot,before);
+ assert.deepEqual(current.steamLibraries,libraries);
+ assert.equal(current.economy?.purchases,undefined);
+ // A retry after a new ballot must never clear the new round.
+ const ballot={name:'Alex',votes:{p1:['Valheim']},roundId:current.settings.voteRoundId,revision:1,updatedAt:Date.now(),updatedByDevice:'desktop'};
+ assert.equal((await databaseRequest('lan/votes/'+p.uid,{method:'PUT',data:ballot,token:p.token})).status,200);
+ await executeLifecycle(stores[1],actors[1],cmd('new-lan','late-next',{name:'Autre nom',timeZone:'Europe/Paris'}));
+ assert.deepEqual(await stores[0].get('lan/votes/'+p.uid),ballot);
+ // Two independent API instances create one next round.
+ await seed();
+ const paired=await Promise.allSettled([executeLifecycle(stores[0],actors[0],newCommand),executeLifecycle(stores[1],actors[1],cmd('new-lan','next-second',{name:'Concurrente',timeZone:'Europe/Paris'}))]);
+ assert.ok(paired.some(row=>row.status==='fulfilled'));
+ const after=await stores[0].get('lan');assert.equal(after.settings.phase,'votes');
+ assert.equal(Object.keys(after.history).filter(key=>key==='g0-round').length,1);
+ await seed();
+ let stopped=false;
+ await assert.rejects(()=>executeLifecycle(stores[0],actors[0],newCommand,{onStep:async step=>{if(step==='reset-reserved'&&!stopped){stopped=true;throw Error('Simulated interruption');}}}),/Simulated interruption/);
+ await executeLifecycle(stores[1],actors[1],cmd('new-lan','takeover',{name:'Ignored competing name',timeZone:'Europe/Paris'}));
+ assert.equal((await stores[0].get('lan/settings')).lanName,'LAN suivante');
+ await seed();
+ await executeLifecycle(stores[0],actors[0],cmd('close','before-reopen'));
+ await assert.rejects(()=>executeLifecycle(stores[0],actors[0],cmd('reopen','reopen-interrupted'),{onStep:async step=>{if(step==='reopen-reserved')throw Error('Simulated interruption');}}),/Simulated interruption/);
+ await assert.rejects(()=>executeLifecycle(stores[1],actors[1],newCommand),/réouverture/);
+ await executeLifecycle(stores[1],actors[1],cmd('reopen','resume-reopen'));
+ assert.equal((await stores[0].get('lan/settings')).phase,'active');
+ assert.equal(await stores[0].get('lan/economy/frozenAt'),null);
+ await executeLifecycle(stores[0],actors[0],cmd('close','close-again'));
+ assert.equal((await stores[0].get('lan/history/g0-round')).snapshot.revision,2);
+ assert.ok(await stores[0].get('lan/historyRevisions/g0-round/1'));
+ await seed();
+ await databaseRequest('lan/settings/isLanActive',{method:'PUT',data:false,owner:true});
+ await executeLifecycle(stores[0],actors[0],cmd('set-phase','legacy-ready',{phase:'active'}));
+ assert.equal((await stores[0].get('lan/settings')).phase,'active');
+ const report={at:new Date().toISOString(),resumedCloseSteps:outcomes,immutableSnapshotAfterNewLan:true,clientArchiveMutationDenied:true,librariesPreserved:true,lateResetPreservesNewBallot:true,twoAdminsOneRound:true,resumedReservedReset:true,resumedReopenAndRevisionBackup:true,legacyReadyPhaseAccepted:true};
+ fs.writeFileSync(path.join(__dirname,'../.local/g1/eng05-lifecycle-report.json'),JSON.stringify(report,null,2));
+ console.log(JSON.stringify(report));
+})().catch(error=>{console.error(error);process.exitCode=1;});

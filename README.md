@@ -1,6 +1,6 @@
 # LAN Demain 🚀
 
-> Développement — 6 septembre 2026 : le build produit désormais `dist/`. La procédure actuelle de test et les limites de validation figurent dans le [compte rendu G0](docs/engineering/G0-2026-09-06.md). Les instructions et affirmations de sécurité historiques ci-dessous restent à reprendre avant distribution.
+> Développement — 6 septembre 2026 : le build produit désormais `dist/`. La procédure actuelle de test et les limites de validation figurent dans le [compte rendu G0](docs/engineering/G0-2026-09-06.md). Les lots ENG-02 à ENG-06 de G1 sont implémentés et vérifiés localement : [résultats et mise en service](docs/engineering/G1-2026-09-06.md). Les instructions et affirmations de sécurité historiques ci-dessous restent à reprendre avant distribution.
 
 ## Le Sélecteur de Jeux Ultime pour votre Prochaine LAN Party
 

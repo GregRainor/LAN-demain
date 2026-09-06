@@ -98,13 +98,13 @@ assert(/prefers-reduced-motion[\s\S]*\.m-recap-award/.test(css),
    de soirée sont fermés, mais Jeux et Vote restent atteignables et la racine
    de secours ne peut jamais être une destination verrouillée. */
 const navState = { settings: {} };
-const navFactory = new Function('state', 'LAN_SCREENS', [
+const navFactory = new Function('state', 'LAN_SCREENS', 'lanPhase', [
     functionSource('phase'),
     functionSource('screenAvailable'),
     functionSource('phaseFallbackScreen'),
     'return { phase, screenAvailable, phaseFallbackScreen };'
 ].join('\n'));
-const nav = navFactory(navState, ['miam', 'sondages', 'evenements', 'kocktails', 'boutique']);
+const nav = navFactory(navState, ['miam', 'sondages', 'evenements', 'kocktails', 'boutique'], require('../core.js').lanPhase);
 
 navState.settings = { isVotingOpen: true, isLanActive: false, lanFinished: false };
 assert.strictEqual(nav.phase(), 'vote');

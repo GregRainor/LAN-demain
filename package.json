@@ -11,7 +11,9 @@
     "test:browser": "node scripts/run-emulators.js browser",
     "test:snapshot": "node --test scripts/verify-snapshot.js",
     "test:private-restore": "node scripts/run-emulators.js restore",
-    "test:g0": "node scripts/run-g0.js"
+    "test:g0": "node scripts/run-g0.js",
+    "test:runtime": "node --test scripts/verify-runtime.js",
+    "test:g1": "node --test scripts/verify-runtime.js && node scripts/run-emulators.js g1full"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

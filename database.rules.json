@@ -2,43 +2,50 @@
   "rules": {
     ".read": false,
     ".write": false,
-
     "status": {
       ".read": "auth != null",
       "$uid": {
         ".write": "auth != null && auth.uid === $uid",
         "$conn": {
           ".validate": "!newData.isString() || newData.val().length <= 1000",
-          "name":   { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
-          "avatar": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 1000)" },
-          "photo":  { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 1000)" },
-          "device": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 40)" },
-          "state":  { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 20)" },
-          "$other": { ".validate": false }
+          "name": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+          },
+          "avatar": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 1000)"
+          },
+          "photo": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 1000)"
+          },
+          "device": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 40)"
+          },
+          "state": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 20)"
+          },
+          "$other": {
+            ".validate": false
+          }
         }
       }
     },
-
     "lan": {
-
       "challenges": {
         ".read": "auth != null",
-        ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+        ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
         "$challenge_id": {
-          ".write": "auth != null && ((!data.exists() && newData.child('createdBy').val() === auth.uid && newData.child('status').val() === 'proposed') || (data.exists() && !newData.exists() && data.child('createdBy').val() === auth.uid && data.child('status').val() === 'proposed') || root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && ((!data.exists() && newData.child('createdBy').val() === auth.uid && newData.child('status').val() === 'proposed') || (data.exists() && !newData.exists() && data.child('createdBy').val() === auth.uid && data.child('status').val() === 'proposed') || root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
           ".validate": "newData.hasChildren(['title', 'status', 'createdBy']) && newData.child('title').isString() && newData.child('title').val().length > 0 && newData.child('title').val().length <= 120 && newData.child('zl').isNumber() && newData.child('zl').val() >= 0 && newData.child('xp').isNumber() && newData.child('xp').val() >= 0 && (newData.child('status').val() !== 'proposed' || (newData.child('zl').val() <= 300 && newData.child('xp').val() <= 200))"
         }
       },
-
       "claims": {
         ".read": "auth != null",
-        ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+        ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') && !newData.exists() && root.child('lan/history').child((root.child('lan/settings/voteRoundId').exists() ? root.child('lan/settings/voteRoundId').val() : 'legacy-current')).exists() && newData.parent().child('settings/voteRoundId').val() !== root.child('lan/settings/voteRoundId').val())",
         "$claim_id": {
-          ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid && newData.child('status').val() === 'pending') || (data.exists() && !newData.exists() && data.child('uid').val() === auth.uid && data.child('status').val() === 'pending') || root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
-          ".validate": "newData.hasChildren(['challengeId', 'uid', 'status', 'ts']) && newData.child('ts').val() <= now && (!newData.child('note').exists() || newData.child('note').val().length <= 500)"
+          ".write": "root.child('lan/settings/lanFinished').val() !== true && (root.child('lan/settings/lanClosing').val() !== true && (auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid && newData.child('status').val() === 'pending') || (data.exists() && data.child('status').val() === 'pending' && ((!newData.exists() && data.child('uid').val() === auth.uid) || (newData.exists() && ((root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') || root.child('lan/roles').child(auth.uid).val() === 'gamemaster')))))))",
+          ".validate": "newData.hasChildren(['challengeId','uid','title','zl','xp','status','ts']) && newData.child('zl').isNumber() && newData.child('zl').val() >= 0 && newData.child('zl').val() <= 100000 && newData.child('zl').val() % 1 === 0 && newData.child('xp').isNumber() && newData.child('xp').val() >= 0 && newData.child('xp').val() <= 100000 && newData.child('xp').val() % 1 === 0 && newData.child('ts').val() <= now && (!newData.child('note').exists() || (newData.child('note').isString() && newData.child('note').val().length <= 500)) && ((!data.exists() && newData.child('schemaVersion').val() === 2 && newData.child('status').val() === 'pending' && ((root.child('lan/challenges').child(newData.child('challengeId').val()).child('status').val() === 'open' && newData.child('zl').val() === root.child('lan/challenges').child(newData.child('challengeId').val()).child('zl').val() && newData.child('xp').val() === root.child('lan/challenges').child(newData.child('challengeId').val()).child('xp').val() && newData.child('rewardVersion').val() === (root.child('lan/challenges').child(newData.child('challengeId').val()).child('updatedAt').exists() ? root.child('lan/challenges').child(newData.child('challengeId').val()).child('updatedAt').val() : (root.child('lan/challenges').child(newData.child('challengeId').val()).child('approvedAt').exists() ? root.child('lan/challenges').child(newData.child('challengeId').val()).child('approvedAt').val() : 0))) || ((newData.child('challengeId').val() === 'exercise__math-17x6' && newData.child('zl').val() === 24 && newData.child('xp').val() === 12 && newData.child('rewardVersion').val() === 0) || (newData.child('challengeId').val() === 'exercise__math-priority' && newData.child('zl').val() === 24 && newData.child('xp').val() === 12 && newData.child('rewardVersion').val() === 0) || (newData.child('challengeId').val() === 'exercise__math-percent' && newData.child('zl').val() === 30 && newData.child('xp').val() === 16 && newData.child('rewardVersion').val() === 0) || (newData.child('challengeId').val() === 'exercise__math-sequence' && newData.child('zl').val() === 30 && newData.child('xp').val() === 16 && newData.child('rewardVersion').val() === 0) || (newData.child('challengeId').val() === 'exercise__math-equation' && newData.child('zl').val() === 30 && newData.child('xp').val() === 16 && newData.child('rewardVersion').val() === 0) || (newData.child('challengeId').val() === 'exercise__math-die' && newData.child('zl').val() === 40 && newData.child('xp').val() === 20 && newData.child('rewardVersion').val() === 0) || (newData.child('challengeId').val() === 'exercise__ortho-fini' && newData.child('zl').val() === 24 && newData.child('xp').val() === 12 && newData.child('rewardVersion').val() === 0) || (newData.child('challengeId').val() === 'exercise__ortho-avais' && newData.child('zl').val() === 24 && newData.child('xp').val() === 12 && newData.child('rewardVersion').val() === 0) || (newData.child('challengeId').val() === 'exercise__ortho-branchees' && newData.child('zl').val() === 36 && newData.child('xp').val() === 18 && newData.child('rewardVersion').val() === 0) || (newData.child('challengeId').val() === 'exercise__ortho-fasses' && newData.child('zl').val() === 30 && newData.child('xp').val() === 16 && newData.child('rewardVersion').val() === 0) || (newData.child('challengeId').val() === 'exercise__ortho-ca' && newData.child('zl').val() === 24 && newData.child('xp').val() === 12 && newData.child('rewardVersion').val() === 0) || (newData.child('challengeId').val() === 'exercise__ortho-quelques' && newData.child('zl').val() === 24 && newData.child('xp').val() === 12 && newData.child('rewardVersion').val() === 0) || (newData.child('challengeId').val() === 'exercise__culture-australia' && newData.child('zl').val() === 24 && newData.child('xp').val() === 12 && newData.child('rewardVersion').val() === 0) || (newData.child('challengeId').val() === 'exercise__culture-au' && newData.child('zl').val() === 24 && newData.child('xp').val() === 12 && newData.child('rewardVersion').val() === 0) || (newData.child('challengeId').val() === 'exercise__culture-1984' && newData.child('zl').val() === 24 && newData.child('xp').val() === 12 && newData.child('rewardVersion').val() === 0) || (newData.child('challengeId').val() === 'exercise__culture-ocean' && newData.child('zl').val() === 24 && newData.child('xp').val() === 12 && newData.child('rewardVersion').val() === 0) || (newData.child('challengeId').val() === 'exercise__culture-foot' && newData.child('zl').val() === 24 && newData.child('xp').val() === 12 && newData.child('rewardVersion').val() === 0) || (newData.child('challengeId').val() === 'exercise__culture-zloty' && newData.child('zl').val() === 20 && newData.child('xp').val() === 10 && newData.child('rewardVersion').val() === 0)))) || (data.exists() && newData.child('uid').val() === data.child('uid').val() && newData.child('challengeId').val() === data.child('challengeId').val() && newData.child('title').val() === data.child('title').val() && newData.child('zl').val() === data.child('zl').val() && newData.child('xp').val() === data.child('xp').val() && newData.child('ts').val() === data.child('ts').val() && newData.child('schemaVersion').val() === data.child('schemaVersion').val() && newData.child('rewardVersion').val() === data.child('rewardVersion').val() && data.child('status').val() === 'pending' && (newData.child('status').val() === 'granted' || newData.child('status').val() === 'refused') && newData.child('resolvedBy').val() === auth.uid && newData.child('resolvedAt').val() === now && (newData.child('status').val() !== 'granted' || ((newData.child('zl').val() === 0 || (newData.parent().parent().child('economy/ledger').child('claim__' + $claim_id).child('uid').val() === newData.child('uid').val() && newData.parent().parent().child('economy/ledger').child('claim__' + $claim_id).child('delta').val() === newData.child('zl').val() && newData.parent().parent().child('economy/ledger').child('claim__' + $claim_id).child('type').val() === 'challenge' && newData.parent().parent().child('economy/ledger').child('claim__' + $claim_id).child('refId').val() === $claim_id && newData.parent().parent().child('economy/ledger').child('claim__' + $claim_id).child('by').val() === newData.child('resolvedBy').val() && newData.parent().parent().child('economy/ledger').child('claim__' + $claim_id).child('ts').val() === newData.child('resolvedAt').val())) && (newData.child('xp').val() === 0 || (newData.parent().parent().child('xp/awards').child(newData.child('uid').val() + '__claim__' + $claim_id).child('uid').val() === newData.child('uid').val() && newData.parent().parent().child('xp/awards').child(newData.child('uid').val() + '__claim__' + $claim_id).child('delta').val() === newData.child('xp').val() && newData.parent().parent().child('xp/awards').child(newData.child('uid').val() + '__claim__' + $claim_id).child('type').val() === 'challenge' && newData.parent().parent().child('xp/awards').child(newData.child('uid').val() + '__claim__' + $claim_id).child('refId').val() === $claim_id && newData.parent().parent().child('xp/awards').child(newData.child('uid').val() + '__claim__' + $claim_id).child('by').val() === newData.child('resolvedBy').val() && newData.parent().parent().child('xp/awards').child(newData.child('uid').val() + '__claim__' + $claim_id).child('ts').val() === newData.child('resolvedAt').val()))))))"
         }
       },
-
       "suggestions": {
         ".read": "auth != null",
         ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
@@ -49,232 +56,389 @@
       },
       "xp": {
         ".read": "auth != null",
-        ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
-
+        ".write": false,
         "awards": {
           "$award_id": {
-            ".write": "auth != null && !data.exists() && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
-            ".validate": "newData.hasChildren(['uid', 'delta', 'type', 'ts']) && newData.child('delta').isNumber() && newData.child('delta').val() >= 0 && newData.child('ts').val() <= now",
-            "revoked": { ".validate": "!newData.exists() || newData.isBoolean()" }
+            ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && newData.exists() && ((root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') || (!data.exists() && root.child('lan/roles').child(auth.uid).val() === 'gamemaster')))",
+            ".validate": "newData.hasChildren(['uid', 'delta', 'type', 'ts']) && newData.child('delta').isNumber() && newData.child('delta').val() >= 0 && newData.child('ts').val() <= now && ((newData.child('type').val() !== 'challenge' && (!data.exists() || data.child('type').val() !== 'challenge')) || ($award_id === newData.child('uid').val() + '__claim__' + newData.child('refId').val() && newData.parent().parent().parent().child('claims').child(newData.child('refId').val()).child('status').val() === 'granted' && newData.child('uid').val() === newData.parent().parent().parent().child('claims').child(newData.child('refId').val()).child('uid').val() && newData.child('delta').val() === newData.parent().parent().parent().child('claims').child(newData.child('refId').val()).child('xp').val() && newData.child('by').val() === newData.parent().parent().parent().child('claims').child(newData.child('refId').val()).child('resolvedBy').val() && newData.child('ts').val() === newData.parent().parent().parent().child('claims').child(newData.child('refId').val()).child('resolvedAt').val() && (!data.exists() || (newData.child('uid').val() === data.child('uid').val() && newData.child('delta').val() === data.child('delta').val() && newData.child('type').val() === data.child('type').val() && newData.child('reason').val() === data.child('reason').val() && newData.child('refId').val() === data.child('refId').val() && newData.child('by').val() === data.child('by').val() && newData.child('ts').val() === data.child('ts').val()))))",
+            "revoked": {
+              ".validate": "!newData.exists() || newData.isBoolean()"
+            }
           }
         }
       },
-
       "economy": {
         ".read": "auth != null",
-        ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
-
+        ".write": false,
         "catalog": {
-          ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
           "$item_id": {
             ".validate": "newData.hasChildren(['name', 'price'])",
-            "price": { ".validate": "newData.isNumber() && newData.val() >= 0" }
+            "price": {
+              ".validate": "newData.isNumber() && newData.val() >= 0"
+            }
           }
         },
-
         "ledger": {
           "$entry_id": {
-            ".write": "auth != null && !data.exists() && ((newData.child('type').val() === 'purchase' && newData.child('uid').val() === auth.uid) || root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
-            ".validate": "newData.hasChildren(['uid', 'delta', 'type', 'ts']) && newData.child('delta').isNumber() && (newData.child('type').val() !== 'purchase' || (newData.child('delta').val() < 0 && newData.child('delta').val() === 0 - root.child('lan/economy/catalog').child(newData.child('itemId').val()).child('price').val()))"
-          }
+            ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && !data.exists() && newData.child('type').val() === 'challenge' && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
+            ".validate": "newData.hasChildren(['uid', 'delta', 'type', 'ts']) && newData.child('delta').isNumber() && (newData.child('type').val() !== 'purchase' || (newData.child('delta').val() < 0 && newData.child('delta').val() === 0 - root.child('lan/economy/catalog').child(newData.child('itemId').val()).child('price').val())) && ((newData.child('type').val() !== 'challenge' && (!data.exists() || data.child('type').val() !== 'challenge')) || ($entry_id === 'claim__' + newData.child('refId').val() && newData.parent().parent().parent().child('claims').child(newData.child('refId').val()).child('status').val() === 'granted' && newData.child('uid').val() === newData.parent().parent().parent().child('claims').child(newData.child('refId').val()).child('uid').val() && newData.child('delta').val() === newData.parent().parent().parent().child('claims').child(newData.child('refId').val()).child('zl').val() && newData.child('by').val() === newData.parent().parent().parent().child('claims').child(newData.child('refId').val()).child('resolvedBy').val() && newData.child('ts').val() === newData.parent().parent().parent().child('claims').child(newData.child('refId').val()).child('resolvedAt').val() && (!data.exists() || (newData.child('uid').val() === data.child('uid').val() && newData.child('delta').val() === data.child('delta').val() && newData.child('type').val() === data.child('type').val() && newData.child('reason').val() === data.child('reason').val() && newData.child('refId').val() === data.child('refId').val() && newData.child('by').val() === data.child('by').val() && newData.child('ts').val() === data.child('ts').val()))))"
+          },
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') && !newData.exists() && root.child('lan/history').child((root.child('lan/settings/voteRoundId').exists() ? root.child('lan/settings/voteRoundId').val() : 'legacy-current')).exists() && newData.parent().parent().child('settings/voteRoundId').val() !== root.child('lan/settings/voteRoundId').val())"
         },
-
         "ticks": {
           "$uid": {
-            ".write": "auth != null && auth.uid === $uid && root.child('lan/settings/isLanActive').val() === true",
+            ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && auth.uid === $uid && root.child('lan/settings/isLanActive').val() === true)",
             ".validate": "newData.hasChildren(['count', 'lastTick']) && newData.child('lastTick').val() <= now && newData.child('count').val() <= 180 && ((!data.exists() && newData.child('count').val() === 1) || (data.exists() && newData.child('count').val() === data.child('count').val() + 1 && newData.child('lastTick').val() >= data.child('lastTick').val() + 600000))",
-            "count": { ".validate": "newData.isNumber()" },
-            "lastTick": { ".validate": "newData.isNumber()" },
-            "$other": { ".validate": false }
-          }
+            "count": {
+              ".validate": "newData.isNumber()"
+            },
+            "lastTick": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') && !newData.exists() && root.child('lan/history').child((root.child('lan/settings/voteRoundId').exists() ? root.child('lan/settings/voteRoundId').val() : 'legacy-current')).exists() && newData.parent().parent().child('settings/voteRoundId').val() !== root.child('lan/settings/voteRoundId').val())"
         },
-
         "purchases": {
           "$purchase_id": {
-            ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid && newData.child('status').val() === 'granted') || (data.exists() && !newData.exists() && data.child('uid').val() === auth.uid && data.child('status').val() === 'pending') || (data.exists() && data.child('status').val() === 'granted' && data.child('inventoryStatus').val() === 'ready' && data.child('inventoryOwnerUid').val() === auth.uid && newData.child('itemId').val() === data.child('itemId').val() && newData.child('itemName').val() === data.child('itemName').val() && newData.child('itemCategory').val() === data.child('itemCategory').val() && newData.child('price').val() === data.child('price').val() && newData.child('uid').val() === data.child('uid').val() && newData.child('status').val() === data.child('status').val() && newData.child('ts').val() === data.child('ts').val() && newData.child('sentBy').val() === auth.uid && newData.child('sentAt').val() <= now && ((data.child('itemCategory').val() === 'boost' && ((newData.child('inventoryStatus').val() === 'used' && newData.child('inventoryOwnerUid').val() === auth.uid) || (newData.child('inventoryStatus').val() === 'ready' && newData.child('inventoryOwnerUid').isString() && newData.child('inventoryOwnerUid').val() !== auth.uid))) || (data.child('itemCategory').val() === 'handicap' && newData.child('inventoryStatus').val() === 'sent' && newData.child('inventoryOwnerUid').val() === auth.uid && newData.child('sentToUid').isString() && newData.child('sentToUid').val() !== auth.uid))) || root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+            ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && newData.exists() && (data.exists() && data.child('status').val() === 'granted' && data.child('inventoryStatus').val() === 'ready' && data.child('inventoryOwnerUid').val() === auth.uid && newData.child('itemId').val() === data.child('itemId').val() && newData.child('itemName').val() === data.child('itemName').val() && newData.child('itemCategory').val() === data.child('itemCategory').val() && newData.child('price').val() === data.child('price').val() && newData.child('uid').val() === data.child('uid').val() && newData.child('status').val() === data.child('status').val() && newData.child('ts').val() === data.child('ts').val() && newData.child('sentBy').val() === auth.uid && newData.child('sentAt').val() <= now && ((data.child('itemCategory').val() === 'boost' && ((newData.child('inventoryStatus').val() === 'used' && newData.child('inventoryOwnerUid').val() === auth.uid) || (newData.child('inventoryStatus').val() === 'ready' && newData.child('inventoryOwnerUid').isString() && newData.child('inventoryOwnerUid').val() !== auth.uid))) || (data.child('itemCategory').val() === 'handicap' && newData.child('inventoryStatus').val() === 'sent' && newData.child('inventoryOwnerUid').val() === auth.uid && newData.child('sentToUid').isString() && newData.child('sentToUid').val() !== auth.uid))))",
             ".validate": "newData.hasChildren(['itemId', 'uid', 'price', 'status', 'ts']) && (data.exists() || (newData.hasChildren(['itemName', 'itemCategory']) && newData.child('price').val() === root.child('lan/economy/catalog').child(newData.child('itemId').val()).child('price').val() && newData.child('itemCategory').val() === root.child('lan/economy/catalog').child(newData.child('itemId').val()).child('category').val()))"
-          }
+          },
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') && !newData.exists() && root.child('lan/history').child((root.child('lan/settings/voteRoundId').exists() ? root.child('lan/settings/voteRoundId').val() : 'legacy-current')).exists() && newData.parent().parent().child('settings/voteRoundId').val() !== root.child('lan/settings/voteRoundId').val())"
         },
-
         "duels": {
           "$duel_id": {
-            ".write": "auth != null && ((!data.exists() && newData.child('challengerUid').val() === auth.uid && newData.child('opponentUid').val() !== auth.uid && newData.child('status').val() === 'pending') || (data.exists() && !newData.exists() && data.child('challengerUid').val() === auth.uid && data.child('status').val() === 'pending') || (data.exists() && data.child('opponentUid').val() === auth.uid && data.child('status').val() === 'pending' && (newData.child('status').val() === 'accepted' || newData.child('status').val() === 'refused') && newData.child('challengerUid').val() === data.child('challengerUid').val() && newData.child('opponentUid').val() === data.child('opponentUid').val() && newData.child('game').val() === data.child('game').val() && newData.child('wager').val() === data.child('wager').val() && newData.child('createdAt').val() === data.child('createdAt').val()) || root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+            ".write": false,
             ".validate": "newData.hasChildren(['challengerUid', 'opponentUid', 'game', 'wager', 'status', 'createdAt']) && newData.child('challengerUid').isString() && newData.child('opponentUid').isString() && newData.child('challengerUid').val() !== newData.child('opponentUid').val() && newData.child('game').isString() && newData.child('game').val().length > 0 && newData.child('game').val().length <= 80 && newData.child('wager').isNumber() && newData.child('wager').val() >= 1 && newData.child('wager').val() <= 5000 && (newData.child('status').val() === 'pending' || newData.child('status').val() === 'accepted' || newData.child('status').val() === 'refused' || newData.child('status').val() === 'completed') && newData.child('createdAt').val() <= now"
-          }
+          },
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') && !newData.exists() && root.child('lan/history').child((root.child('lan/settings/voteRoundId').exists() ? root.child('lan/settings/voteRoundId').val() : 'legacy-current')).exists() && newData.parent().parent().child('settings/voteRoundId').val() !== root.child('lan/settings/voteRoundId').val())"
+        },
+        "commands": {
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') && !newData.exists() && newData.parent().parent().child('settings/voteRoundId').val() !== root.child('lan/settings/voteRoundId').val() && root.child('lan/settings/newLanOperation').exists())"
+        },
+        "frozenAt": {
+          ".write": "(root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') && !newData.exists() && newData.parent().parent().child('settings/voteRoundId').val() !== root.child('lan/settings/voteRoundId').val() && root.child('lan/settings/newLanOperation').exists())) || (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') && !newData.exists() && root.child('lan/settings/reopenOperation').exists() && !root.child('lan/settings/newLanOperation').exists() && !newData.parent().parent().child('settings/reopenOperation').exists() && newData.parent().parent().child('settings/isLanActive').val() === true && newData.parent().parent().child('settings/lanId').val() === root.child('lan/settings/lanId').val())"
+        },
+        "lanId": {
+          ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') && root.child('lan/settings/newLanOperation').exists() && newData.val() === root.child('lan/settings/newLanTarget').val() && newData.parent().parent().child('settings/lanId').val() === newData.val()"
         }
       },
       "tcg": {
         ".read": "auth != null",
-        ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
-
+        ".write": false,
         "currentSet": {
-          ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
           ".validate": "newData.isString() && newData.val().length <= 60"
         },
-
         "resetAt": {
-          ".write": "auth != null && root.child('lan/settings/lanFinished').val() !== true && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && root.child('lan/settings/lanFinished').val() !== true && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
           ".validate": "newData.isNumber() && newData.val() === now"
         },
-
         "sets": {
-          ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
           "$set_id": {
             ".validate": "newData.hasChildren(['name', 'ts', 'cards'])",
-            "name": { ".validate": "newData.isString() && newData.val().length <= 300" },
+            "name": {
+              ".validate": "newData.isString() && newData.val().length <= 300"
+            },
             "cards": {
               "$game_key": {
                 ".validate": "newData.hasChildren(['name', 'rarity'])",
-                "name":   { ".validate": "newData.isString() && newData.val().length <= 200" },
-                "rarity": { ".validate": "newData.isString() && newData.val().length <= 20" },
-                "score":  { ".validate": "!newData.exists() || newData.isNumber()" },
-                "owners": { ".validate": "!newData.exists() || newData.isNumber()" },
-                "appId":  { ".validate": "!newData.exists() || newData.isNumber()" },
-                "$other": { ".validate": false }
+                "name": {
+                  ".validate": "newData.isString() && newData.val().length <= 200"
+                },
+                "rarity": {
+                  ".validate": "newData.isString() && newData.val().length <= 20"
+                },
+                "score": {
+                  ".validate": "!newData.exists() || newData.isNumber()"
+                },
+                "owners": {
+                  ".validate": "!newData.exists() || newData.isNumber()"
+                },
+                "appId": {
+                  ".validate": "!newData.exists() || newData.isNumber()"
+                },
+                "$other": {
+                  ".validate": false
+                }
               }
             }
           }
         },
-
         "packs": {
-          ".write": "auth != null && !newData.exists() && root.child('lan/settings/lanFinished').val() !== true && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && !newData.exists() && root.child('lan/settings/lanFinished').val() !== true && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
           "$pack_id": {
-            ".write": "auth != null && newData.exists() && ((!data.exists() && newData.child('status').val() === 'sealed' && newData.child('sealedAt').val() === now && newData.child('setId').val() === root.child('lan/tcg/currentSet').val() && ((newData.child('uid').val() === auth.uid && root.child('lan/economy/purchases').child($pack_id).child('uid').val() === auth.uid && root.child('lan/economy/purchases').child($pack_id).child('status').val() === 'granted' && root.child('lan/economy/catalog').child(root.child('lan/economy/purchases').child($pack_id).child('itemId').val()).child('kind').val() === 'pack') || root.child('lan/roles').child(auth.uid).val() === 'gamemaster')) || (data.exists() && data.child('status').val() === 'sealed' && data.child('uid').val() === auth.uid && newData.child('status').val() === 'opened' && newData.child('openedAt').val() === now && newData.child('uid').val() === data.child('uid').val() && newData.child('setId').val() === data.child('setId').val() && newData.child('sealedAt').val() === data.child('sealedAt').val()))",
+            ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && newData.exists() && ((!data.exists() && newData.child('status').val() === 'sealed' && newData.child('sealedAt').val() === now && newData.child('setId').val() === (root.child('lan/economy/purchases').child($pack_id).child('setId').exists() ? root.child('lan/economy/purchases').child($pack_id).child('setId').val() : root.child('lan/tcg/currentSet').val()) && ((newData.child('uid').val() === auth.uid && root.child('lan/economy/purchases').child($pack_id).child('uid').val() === auth.uid && root.child('lan/economy/purchases').child($pack_id).child('status').val() === 'granted' && (root.child('lan/economy/purchases').child($pack_id).child('itemKind').val() === 'pack' || root.child('lan/economy/catalog').child(root.child('lan/economy/purchases').child($pack_id).child('itemId').val()).child('kind').val() === 'pack')) || (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') || root.child('lan/roles').child(auth.uid).val() === 'gamemaster')) || (data.exists() && data.child('status').val() === 'sealed' && data.child('uid').val() === auth.uid && newData.child('status').val() === 'opened' && newData.child('openedAt').val() === now && newData.child('uid').val() === data.child('uid').val() && newData.child('setId').val() === data.child('setId').val() && newData.child('sealedAt').val() === data.child('sealedAt').val())))",
             ".validate": "newData.hasChildren(['uid', 'setId', 'status', 'sealedAt'])",
-            "uid":      { ".validate": "newData.isString() && newData.val().length <= 60" },
-            "setId":    { ".validate": "newData.isString() && newData.val().length <= 60" },
-            "status":   { ".validate": "newData.val() === 'sealed' || newData.val() === 'opened'" },
-            "sealedAt": { ".validate": "newData.isNumber()" },
-            "openedAt": { ".validate": "!newData.exists() || newData.isNumber()" },
-            "origin":   { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 40)" },
-            "label":    { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 200)" },
-            "$other":   { ".validate": false }
+            "uid": {
+              ".validate": "newData.isString() && newData.val().length <= 60"
+            },
+            "setId": {
+              ".validate": "newData.isString() && newData.val().length <= 60"
+            },
+            "status": {
+              ".validate": "newData.val() === 'sealed' || newData.val() === 'opened'"
+            },
+            "sealedAt": {
+              ".validate": "newData.isNumber()"
+            },
+            "openedAt": {
+              ".validate": "!newData.exists() || newData.isNumber()"
+            },
+            "origin": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 40)"
+            },
+            "label": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 200)"
+            },
+            "$other": {
+              ".validate": false
+            }
           }
         },
-
         "trades": {
-          ".write": "auth != null && !newData.exists() && root.child('lan/settings/lanFinished').val() !== true && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && !newData.exists() && newData.parent().child('resetAt').val() === now && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
           "$trade_id": {
-            ".write": "auth != null && newData.exists() && ((!data.exists() && newData.child('fromUid').val() === auth.uid && newData.child('toUid').val() !== auth.uid && newData.child('status').val() === 'pending' && newData.child('ts').val() === now) || (data.exists() && data.child('status').val() === 'pending' && newData.child('fromUid').val() === data.child('fromUid').val() && newData.child('toUid').val() === data.child('toUid').val() && newData.child('offer').val() === data.child('offer').val() && newData.child('request').val() === data.child('request').val() && newData.child('ts').val() === data.child('ts').val() && newData.child('resolvedAt').val() === now && ((auth.uid === data.child('toUid').val() && (newData.child('status').val() === 'accepted' || newData.child('status').val() === 'declined')) || (auth.uid === data.child('fromUid').val() && newData.child('status').val() === 'cancelled'))))",
+            ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && !data.exists() && newData.exists() && newData.child('fromUid').val() === auth.uid && newData.child('toUid').val() !== auth.uid && newData.child('status').val() === 'pending' && newData.child('ts').val() === now)",
             ".validate": "newData.hasChildren(['fromUid', 'toUid', 'status', 'ts'])",
-            "fromUid":  { ".validate": "newData.isString() && newData.val().length <= 60" },
-            "toUid":    { ".validate": "newData.isString() && newData.val().length <= 60" },
-            "offer":    { ".validate": "newData.isString() && newData.val().length <= 800" },
-            "request":  { ".validate": "newData.isString() && newData.val().length <= 800" },
-            "status":   { ".validate": "newData.val() === 'pending' || newData.val() === 'accepted' || newData.val() === 'declined' || newData.val() === 'cancelled'" },
-            "ts":         { ".validate": "newData.isNumber()" },
-            "resolvedAt": { ".validate": "!newData.exists() || newData.isNumber()" },
-            "fromName": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
-            "toName":   { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
-            "note":     { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
-            "$other":   { ".validate": false }
+            "fromUid": {
+              ".validate": "newData.isString() && newData.val().length <= 60"
+            },
+            "toUid": {
+              ".validate": "newData.isString() && newData.val().length <= 60"
+            },
+            "offer": {
+              ".validate": "newData.isString() && newData.val().length <= 800"
+            },
+            "request": {
+              ".validate": "newData.isString() && newData.val().length <= 800"
+            },
+            "status": {
+              ".validate": "newData.val() === 'pending' || newData.val() === 'accepted' || newData.val() === 'declined' || newData.val() === 'cancelled'"
+            },
+            "ts": {
+              ".validate": "newData.isNumber()"
+            },
+            "resolvedAt": {
+              ".validate": "!newData.exists() || newData.isNumber()"
+            },
+            "fromName": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+            },
+            "toName": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+            },
+            "note": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+            },
+            "$other": {
+              ".validate": false
+            }
           }
+        },
+        "commands": {
+          ".write": false
+        },
+        "frozenAt": {
+          ".write": "(root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') && !newData.exists() && newData.parent().parent().child('settings/voteRoundId').val() !== root.child('lan/settings/voteRoundId').val() && root.child('lan/settings/newLanOperation').exists())) || (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') && !newData.exists() && root.child('lan/settings/reopenOperation').exists() && !root.child('lan/settings/newLanOperation').exists() && !newData.parent().parent().child('settings/reopenOperation').exists() && newData.parent().parent().child('settings/isLanActive').val() === true && newData.parent().parent().child('settings/lanId').val() === root.child('lan/settings/lanId').val())"
+        },
+        "lanId": {
+          ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') && root.child('lan/settings/newLanOperation').exists() && newData.val() === root.child('lan/settings/newLanTarget').val() && newData.parent().parent().child('settings/lanId').val() === newData.val()"
         }
       },
-
       "cardArt": {
         ".read": "auth != null",
         ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'gamemaster' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
         "$game_key": {
           ".validate": "newData.hasChildren(['data', 'ts'])",
-          "data": { ".validate": "newData.isString() && newData.val().length <= 4000000 && newData.val().beginsWith('data:image/')" },
-          "ts":   { ".validate": "newData.isNumber()" },
-          "by":   { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 60)" },
-          "name": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 200)" },
-          "$other": { ".validate": false }
+          "data": {
+            ".validate": "newData.isString() && newData.val().length <= 4000000 && newData.val().beginsWith('data:image/')"
+          },
+          "ts": {
+            ".validate": "newData.isNumber()"
+          },
+          "by": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 60)"
+          },
+          "name": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 200)"
+          },
+          "$other": {
+            ".validate": false
+          }
         }
       },
-
       "votes": {
         ".read": "auth != null",
-        ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+        ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
         "$user_id": {
-          ".write": "auth != null && auth.uid === $user_id && root.child('lan/settings/isVotingOpen').val() === true && root.child('lan/settings/isLanActive').val() !== true && root.child('lan/settings/lanFinished').val() !== true",
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && auth.uid === $user_id && root.child('lan/settings/isVotingOpen').val() === true && root.child('lan/settings/isLanActive').val() !== true && root.child('lan/settings/lanFinished').val() !== true)",
           ".validate": "newData.hasChildren(['name', 'votes']) && (!root.child('lan/settings/voteRoundId').exists() || (newData.hasChildren(['roundId', 'revision', 'updatedAt', 'updatedByDevice']) && newData.child('roundId').val() === root.child('lan/settings/voteRoundId').val()))",
-          "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100" },
+          "name": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100"
+          },
           "votes": {
             ".validate": "newData.hasChildren()",
-            "p1":      { ".validate": "!newData.exists() || newData.hasChildren()", "$g": { ".validate": "$g.matches(/^0$/) && newData.isString() && newData.val().length > 0 && newData.val().length <= 200" } },
-            "p2":      { ".validate": "!newData.exists() || newData.hasChildren()", "$g": { ".validate": "$g.matches(/^[0-9]{1,2}$/) && newData.isString() && newData.val().length > 0 && newData.val().length <= 200" } },
-            "p3":      { ".validate": "!newData.exists() || newData.hasChildren()", "$g": { ".validate": "$g.matches(/^[0-9]{1,2}$/) && newData.isString() && newData.val().length > 0 && newData.val().length <= 200" } },
-            "p_other": { ".validate": "!newData.exists() || newData.hasChildren()", "$g": { ".validate": "$g.matches(/^[0-9]{1,2}$/) && newData.isString() && newData.val().length > 0 && newData.val().length <= 200" } },
-            "$other":  { ".validate": false }
+            "p1": {
+              ".validate": "!newData.exists() || newData.hasChildren()",
+              "$g": {
+                ".validate": "$g.matches(/^0$/) && newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+              }
+            },
+            "p2": {
+              ".validate": "!newData.exists() || newData.hasChildren()",
+              "$g": {
+                ".validate": "$g.matches(/^[0-9]{1,2}$/) && newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+              }
+            },
+            "p3": {
+              ".validate": "!newData.exists() || newData.hasChildren()",
+              "$g": {
+                ".validate": "$g.matches(/^[0-9]{1,2}$/) && newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+              }
+            },
+            "p_other": {
+              ".validate": "!newData.exists() || newData.hasChildren()",
+              "$g": {
+                ".validate": "$g.matches(/^[0-9]{1,2}$/) && newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+              }
+            },
+            "$other": {
+              ".validate": false
+            }
           },
-          "roundId": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 120" },
-          "revision": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 1000000000" },
-          "updatedAt": { ".validate": "newData.isNumber()" },
-          "updatedByDevice": { ".validate": "newData.val() === 'desktop' || newData.val() === 'mobile'" },
-          "$other": { ".validate": false }
+          "roundId": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 120"
+          },
+          "revision": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 1000000000"
+          },
+          "updatedAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "updatedByDevice": {
+            ".validate": "newData.val() === 'desktop' || newData.val() === 'mobile'"
+          },
+          "$other": {
+            ".validate": false
+          }
         }
       },
       "settings": {
         ".read": "auth != null",
-        ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')"
+        ".write": "auth != null && newData.exists() && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+        ".validate": "((newData.child('phase').val() === data.child('phase').val() && newData.child('lanId').val() === data.child('lanId').val() && newData.child('voteRoundId').val() === data.child('voteRoundId').val() && newData.child('isVotingOpen').val() === data.child('isVotingOpen').val() && newData.child('isLanActive').val() === data.child('isLanActive').val() && newData.child('lanFinished').val() === data.child('lanFinished').val() && newData.child('lanClosing').val() === data.child('lanClosing').val() && newData.child('lanClosingAt').val() === data.child('lanClosingAt').val() && newData.child('lanClosedAt').val() === data.child('lanClosedAt').val() && newData.child('lanStartedAt').val() === data.child('lanStartedAt').val() && newData.child('closureRevision').val() === data.child('closureRevision').val() && newData.child('snapshotKey').val() === data.child('snapshotKey').val() && newData.child('newLanOperation').val() === data.child('newLanOperation').val() && newData.child('newLanTarget').val() === data.child('newLanTarget').val() && newData.child('newLanName').val() === data.child('newLanName').val() && newData.child('newLanTimezone').val() === data.child('newLanTimezone').val() && newData.child('newLanFingerprint').val() === data.child('newLanFingerprint').val() && newData.child('previousLanId').val() === data.child('previousLanId').val() && newData.child('lastNewLanOperation').val() === data.child('lastNewLanOperation').val()) || (data.child('lanFinished').val() === true && data.child('newLanOperation').exists() && newData.child('lastNewLanOperation').val() === data.child('newLanOperation').val() && newData.child('lanId').val() === data.child('newLanTarget').val() && newData.child('voteRoundId').val() === data.child('newLanTarget').val() && newData.child('previousLanId').val() === data.child('lanId').val() && !newData.child('newLanOperation').exists() && newData.child('phase').val() === 'votes' && newData.child('isVotingOpen').val() === true && newData.child('isLanActive').val() === false && newData.child('lanFinished').val() === false)) && newData.child('reopenOperation').val() === data.child('reopenOperation').val() || (data.child('lanFinished').val() === true && data.child('reopenOperation').exists() && !data.child('newLanOperation').exists() && !newData.child('reopenOperation').exists() && newData.child('lanId').val() === data.child('lanId').val() && newData.child('voteRoundId').val() === data.child('voteRoundId').val() && newData.child('phase').val() === 'active' && newData.child('isLanActive').val() === true && newData.child('isVotingOpen').val() === false && newData.child('lanFinished').val() === false && newData.child('closureRevision').val() === data.child('closureRevision').val() + 1)"
       },
-
       "roles": {
         ".read": "auth != null",
         ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')"
       },
-
       "history": {
         ".read": "auth != null",
-        ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')"
+        ".indexOn": [
+          "timestamp"
+        ],
+        "$historyId": {
+          ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') && !newData.exists()",
+          "phase": {
+            ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') && $historyId === root.child('lan/settings/snapshotKey').val() && root.child('lan/settings/newLanOperation').exists() && data.val() === 'recap' && newData.val() === 'archived' && newData.parent().parent().parent().child('settings/lanId').val() === root.child('lan/settings/newLanTarget').val()"
+          },
+          "tcgArchive": {
+            ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') && !newData.exists()"
+          }
+        }
       },
-
       "events": {
         ".read": "auth != null",
-        ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+        ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
         "$event_id": {
-          ".write": "auth != null && ((!data.exists() && newData.child('creatorId').val() === auth.uid) || (data.exists() && data.child('creatorId').val() === auth.uid) || root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
-          "title":        { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
-          "description":  { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 5000)" },
-          "game":         { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
-          "time":         { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 100)" },
-          "date":         { ".validate": "!newData.exists() || (newData.isString() && (newData.val().length === 0 || newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)))" },
-          "alcoholRules": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 5000)" },
-          "creatorName":  { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && ((!data.exists() && newData.child('creatorId').val() === auth.uid) || (data.exists() && data.child('creatorId').val() === auth.uid) || root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
+          "title": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+          },
+          "description": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 5000)"
+          },
+          "game": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+          },
+          "time": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 100)"
+          },
+          "date": {
+            ".validate": "!newData.exists() || (newData.isString() && (newData.val().length === 0 || newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)))"
+          },
+          "alcoholRules": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 5000)"
+          },
+          "creatorName": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+          },
           "rsvps": {
             "$uid": {
-              ".write": "auth != null && auth.uid === $uid",
+              ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && auth.uid === $uid)",
               ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 50)"
             }
           },
-          "$other": { ".validate": "!newData.hasChildren() && (!newData.isString() || newData.val().length <= 2000)" }
+          "$other": {
+            ".validate": "!newData.hasChildren() && (!newData.isString() || newData.val().length <= 2000)"
+          }
         }
       },
-
       "cocktails": {
         ".read": "auth != null",
         "masterList": {
-          ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'mixologist' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'mixologist' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
           "$kocktail_id": {
-            "name":        { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
-            "ingredients": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 5000)" },
-            "$other":      { ".validate": "!newData.hasChildren() && (!newData.isString() || newData.val().length <= 2000)" }
+            "name": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+            },
+            "ingredients": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 5000)"
+            },
+            "$other": {
+              ".validate": "!newData.hasChildren() && (!newData.isString() || newData.val().length <= 2000)"
+            }
           }
         },
         "oneshot": {
-          ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
           "$kocktail_id": {
-            ".write": "auth != null && ((!data.exists() && newData.child('creatorId').val() === auth.uid) || (data.exists() && data.child('creatorId').val() === auth.uid) || root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
-            "name":        { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
-            "recipe":      { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 5000)" },
-            "creatorName": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
-            "$other":      { ".validate": "!newData.hasChildren() && (!newData.isString() || newData.val().length <= 2000)" }
+            ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && ((!data.exists() && newData.child('creatorId').val() === auth.uid) || (data.exists() && data.child('creatorId').val() === auth.uid) || root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
+            "name": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+            },
+            "recipe": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 5000)"
+            },
+            "creatorName": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+            },
+            "$other": {
+              ".validate": "!newData.hasChildren() && (!newData.isString() || newData.val().length <= 2000)"
+            }
           }
         },
         "orders": {
-          ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'mixologist' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'mixologist' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
           "$order_id": {
-            ".write": "auth != null && ((!data.exists() && newData.child('userId').val() === auth.uid) || (data.exists() && data.child('userId').val() === auth.uid) || root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'mixologist' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
-            "cocktailName": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
-            "userName":     { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
-            "$other":       { ".validate": "!newData.hasChildren() && (!newData.isString() || newData.val().length <= 2000)" }
+            ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && ((!data.exists() && newData.child('userId').val() === auth.uid) || (data.exists() && data.child('userId').val() === auth.uid) || root.child('lan/roles').child(auth.uid).val() === 'admin' || root.child('lan/roles').child(auth.uid).val() === 'mixologist' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
+            "cocktailName": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+            },
+            "userName": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+            },
+            "$other": {
+              ".validate": "!newData.hasChildren() && (!newData.isString() || newData.val().length <= 2000)"
+            }
           }
         }
       },
-
       "notifications": {
         "$uid": {
           ".read": "auth != null && auth.uid === $uid",
@@ -282,23 +446,40 @@
           "$notif_id": {
             ".write": "auth != null && $notif_id.beginsWith(auth.uid + '__')",
             ".validate": "newData.hasChild('message') && (data.exists() || newData.hasChild('senderId'))",
-            "message":   { ".validate": "newData.isString() && newData.val().length <= 2000" },
-            "senderId":  { ".validate": "data.exists() || $notif_id.beginsWith(newData.val() + '__')" },
-            "type":      { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 20)" },
-            "read":      { ".validate": "!newData.exists() || newData.isBoolean()" },
-            "timestamp": { ".validate": "!newData.exists() || newData.isNumber()" },
-            "$other":    { ".validate": false }
+            "message": {
+              ".validate": "newData.isString() && newData.val().length <= 2000"
+            },
+            "senderId": {
+              ".validate": "data.exists() || $notif_id.beginsWith(newData.val() + '__')"
+            },
+            "type": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 20)"
+            },
+            "read": {
+              ".validate": "!newData.exists() || newData.isBoolean()"
+            },
+            "timestamp": {
+              ".validate": "!newData.exists() || newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
           }
         }
       },
-
       "users": {
         ".read": "auth != null",
         "$uid": {
           ".write": "auth != null && auth.uid === $uid",
-          "name":   { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
-          "avatar": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 1000)" },
-          "lastSeen": { ".validate": "!newData.exists() || newData.isNumber()" },
+          "name": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+          },
+          "avatar": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 1000)"
+          },
+          "lastSeen": {
+            ".validate": "!newData.exists() || newData.isNumber()"
+          },
           "equippedTitleId": {
             ".write": "auth != null && (auth.uid === $uid || root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
             ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 64 && ((root.child('lan/xp/awards').child($uid + '__ach__' + newData.val()).exists() && root.child('lan/xp/awards').child($uid + '__ach__' + newData.val()).child('revoked').val() !== true) || (newData.val() === 'administrator' && (root.child('lan/roles').child($uid).val() === 'admin' || $uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))))"
@@ -321,77 +502,178 @@
               ".validate": "!newData.exists() || (newData.isNumber() && newData.val() <= now)"
             }
           },
-          "$other": { ".validate": false }
+          "$other": {
+            ".validate": false
+          }
         }
       },
-
       "steamLibraries": {
         ".read": "auth != null",
         ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
         "$steam_id": {
           ".write": "auth != null && ((!data.exists() && newData.child('addedBy').val() === auth.uid) || (data.exists() && data.child('addedBy').val() === auth.uid) || root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
-          "personaName":  { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
-          "addedByName":  { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
+          "personaName": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+          },
+          "addedByName": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+          },
           "games": {
             "$g": {
-              "name":   { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
-              "$other": { ".validate": "!newData.hasChildren() && (!newData.isString() || newData.val().length <= 2000)" }
+              "name": {
+                ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+              },
+              "$other": {
+                ".validate": "!newData.hasChildren() && (!newData.isString() || newData.val().length <= 2000)"
+              }
             }
           },
-          "$other": { ".validate": "!newData.hasChildren() && (!newData.isString() || newData.val().length <= 2000)" }
+          "$other": {
+            ".validate": "!newData.hasChildren() && (!newData.isString() || newData.val().length <= 2000)"
+          }
         }
       },
-
       "installed": {
         ".read": "auth != null",
-        ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+        ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
         "$uid": {
-          ".write": "auth != null && ($uid === auth.uid || root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
-          "$game_key": { ".validate": "!newData.exists() || newData.isBoolean()" }
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && ($uid === auth.uid || root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
+          "$game_key": {
+            ".validate": "!newData.exists() || newData.isBoolean()"
+          }
         }
       },
-
       "polls": {
         ".read": "auth != null",
-        ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+        ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
         "$poll_id": {
-          ".write": "auth != null && ((!data.exists() && newData.child('createdBy').val() === auth.uid) || (data.exists() && data.child('createdBy').val() === auth.uid) || root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
-          "question":      { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 500)" },
-          "createdByName": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && ((!data.exists() && newData.child('createdBy').val() === auth.uid) || (data.exists() && data.child('createdBy').val() === auth.uid) || root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
+          "question": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 500)"
+          },
+          "createdByName": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+          },
           "options": {
             "$option_id": {
-              "label": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" }
+              "label": {
+                ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+              }
             }
           },
           "votes": {
             "$uid": {
-              ".write": "auth != null && auth.uid === $uid",
+              ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && auth.uid === $uid)",
               ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 50)"
             }
           },
           "audience": {
-            "$uid": { ".validate": "newData.isBoolean()" }
-          },
-          "$other": { ".validate": "!newData.hasChildren() && (!newData.isString() || newData.val().length <= 2000)" }
-        }
-      },
-
-      "foodRuns": {
-        ".read": "auth != null",
-        ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
-        "$run_id": {
-          ".write": "auth != null && ((!data.exists() && newData.child('createdBy').val() === auth.uid) || (data.exists() && data.child('createdBy').val() === auth.uid) || root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
-          "place":         { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
-          "createdByName": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
-          "items": {
-            "$item_id": {
-              ".write": "auth != null && ((!data.exists() && newData.child('userId').val() === auth.uid) || (data.exists() && data.child('userId').val() === auth.uid) || root.child('lan/foodRuns').child($run_id).child('createdBy').val() === auth.uid || root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
-              "label":    { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
-              "userName": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)" },
-              "$other":   { ".validate": "!newData.hasChildren() && (!newData.isString() || newData.val().length <= 2000)" }
+            "$uid": {
+              ".validate": "newData.isBoolean()"
             }
           },
-          "$other": { ".validate": "!newData.hasChildren() && (!newData.isString() || newData.val().length <= 2000)" }
+          "$other": {
+            ".validate": "!newData.hasChildren() && (!newData.isString() || newData.val().length <= 2000)"
+          }
+        }
+      },
+      "foodRuns": {
+        ".read": "auth != null",
+        ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
+        "$run_id": {
+          ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && ((!data.exists() && newData.child('createdBy').val() === auth.uid) || (data.exists() && data.child('createdBy').val() === auth.uid) || root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
+          "place": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+          },
+          "createdByName": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+          },
+          "items": {
+            "$item_id": {
+              ".write": "root.child('lan/settings/lanClosing').val() !== true && (auth != null && ((!data.exists() && newData.child('userId').val() === auth.uid) || (data.exists() && data.child('userId').val() === auth.uid) || root.child('lan/foodRuns').child($run_id).child('createdBy').val() === auth.uid || root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2'))",
+              "label": {
+                ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+              },
+              "userName": {
+                ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300)"
+              },
+              "$other": {
+                ".validate": "!newData.hasChildren() && (!newData.isString() || newData.val().length <= 2000)"
+              }
+            }
+          },
+          "$other": {
+            ".validate": "!newData.hasChildren() && (!newData.isString() || newData.val().length <= 2000)"
+          }
+        }
+      },
+      "historyRevisions": {
+        ".read": "auth != null",
+        ".write": false
+      },
+      "lifecycleOperations": {
+        ".read": "auth != null",
+        ".write": false,
+        "$operation": {
+          ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') && !data.exists() && $operation === root.child('lan/settings/newLanOperation').val() && newData.child('result/lanId').val() === root.child('lan/settings/newLanTarget').val() && newData.parent().parent().child('settings/lanId').val() === root.child('lan/settings/newLanTarget').val()",
+          ".validate": "newData.hasChildren(['fingerprint','result']) && newData.child('fingerprint').isString() && newData.child('fingerprint').val().length === 64"
+        }
+      },
+      "checklists": {
+        ".read": "auth != null",
+        "$lanId": {
+          "personal": {
+            "$uid": {
+              "$item": {
+                ".validate": "newData.hasChildren(['label','updatedAt','updatedBy']) && newData.child('label').isString() && newData.child('label').val().length > 0 && newData.child('label').val().length <= 160 && newData.child('updatedAt').val() === now && newData.child('updatedBy').val() === auth.uid",
+                "label": {},
+                "done": {
+                  ".validate": "newData.isBoolean()"
+                },
+                "updatedAt": {},
+                "updatedBy": {},
+                "assigneeUid": {
+                  ".validate": "newData.isString() && root.child('lan/users').child(newData.val()).exists()"
+                },
+                "$other": {
+                  ".validate": false
+                },
+                ".write": "auth != null && $lanId === (root.child('lan/settings/lanId').exists() ? root.child('lan/settings/lanId').val() : (root.child('lan/settings/voteRoundId').exists() ? root.child('lan/settings/voteRoundId').val() : 'legacy-current')) && root.child('lan/settings/lanClosing').val() !== true && root.child('lan/settings/lanFinished').val() !== true && auth.uid === $uid && newData.exists()"
+              }
+            }
+          },
+          "collective": {
+            "$item": {
+              ".validate": "newData.hasChildren(['label','updatedAt','updatedBy']) && newData.child('label').isString() && newData.child('label').val().length > 0 && newData.child('label').val().length <= 160 && newData.child('updatedAt').val() === now && newData.child('updatedBy').val() === auth.uid",
+              "label": {},
+              "done": {
+                ".validate": "newData.isBoolean()"
+              },
+              "updatedAt": {},
+              "updatedBy": {},
+              "assigneeUid": {
+                ".validate": "newData.isString() && root.child('lan/users').child(newData.val()).exists()"
+              },
+              "$other": {
+                ".validate": false
+              },
+              ".write": "auth != null && $lanId === (root.child('lan/settings/lanId').exists() ? root.child('lan/settings/lanId').val() : (root.child('lan/settings/voteRoundId').exists() ? root.child('lan/settings/voteRoundId').val() : 'legacy-current')) && root.child('lan/settings/lanClosing').val() !== true && root.child('lan/settings/lanFinished').val() !== true && newData.exists() && ((root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2') || ((!data.exists() || data.child('label').val() === newData.child('label').val()) && (!data.child('assigneeUid').exists() || data.child('assigneeUid').val() === auth.uid) && (!newData.child('assigneeUid').exists() || newData.child('assigneeUid').val() === auth.uid) && (newData.child('done').val() === data.child('done').val() || newData.child('assigneeUid').val() === auth.uid) && (data.exists() || $item === 'network' || $item === 'outlets' || $item === 'seats' || $item === 'food' || root.child('lan/checklistTemplates/collective').child($item).exists())))"
+            }
+          }
+        }
+      },
+      "checklistTemplates": {
+        ".read": "auth != null",
+        "$type": {
+          ".validate": "$type === 'personal' || $type === 'collective'",
+          "$item": {
+            ".write": "auth != null && (root.child('lan/roles').child(auth.uid).val() === 'admin' || auth.uid === 'ITe5VPuwewMzO7JnJA5oPWMdfvt2')",
+            ".validate": "newData.hasChildren(['label']) && newData.child('label').isString() && newData.child('label').val().length > 0 && newData.child('label').val().length <= 160",
+            "label": {},
+            "$other": {
+              ".validate": false
+            }
+          }
         }
       }
     }

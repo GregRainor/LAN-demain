@@ -7,6 +7,9 @@ const { startTestServer } = require('./lib/test-server');
 const originalFetch = global.fetch;
 
 (async () => {
+    const savedSteamKey = process.env.STEAM_API_KEY;
+    process.env.STEAM_API_KEY = 'local-test-key';
+    let emptySteam = false, privateSteam = false;
     let upstreamCalls = 0;
     const upstreamHosts = [];
     global.fetch = async (input, init) => {
@@ -14,6 +17,12 @@ const originalFetch = global.fetch;
         if (url.hostname === '127.0.0.1') return originalFetch(input, init);
         upstreamCalls++;
         upstreamHosts.push(url.hostname);
+        if (url.hostname === 'api.steampowered.com') {
+            const data = url.pathname.includes('GetOwnedGames')
+                ? { response: privateSteam ? {} : emptySteam ? { game_count: 0 } : { game_count: 1, games: [{ appid: 42, name: 'Fixture Steam Game' }] } }
+                : { response: { players: [{ personaname: 'Fixture Player' }] } };
+            return Response.json(data);
+        }
         if (url.hostname === 'catalog.gamepass.com') {
             return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
@@ -51,6 +60,20 @@ const originalFetch = global.fetch;
         assert.equal(accepted.status, 200);
         assert.deepEqual(await accepted.json(), { games: [], count: 0 });
         assert.equal(upstreamCalls, 1);
+        const steamUrl = server.origin + '/api/steam-library?profile=76561198000000999';
+        const steamHeaders = { origin: 'https://lan-demain.vercel.app' };
+        const cachedSteam = await fetch(steamUrl, { headers: steamHeaders });
+        assert.match(cachedSteam.headers.get('cache-control'), /s-maxage=3600/);
+        assert.equal((await cachedSteam.json()).games[0].name, 'Fixture Steam Game');
+        const freshSteam = await fetch(steamUrl + '&refresh=1', { headers: steamHeaders });
+        assert.equal(freshSteam.headers.get('cache-control'), 'no-store');
+        emptySteam = true;
+        const empty = await (await fetch(steamUrl + '&refresh=1', { headers: steamHeaders })).json();
+        assert.equal(empty.privateProfile, false); assert.deepEqual(empty.games, []);
+        privateSteam = true;
+        const hidden = await (await fetch(steamUrl + '&refresh=1', { headers: steamHeaders })).json();
+        assert.equal(hidden.privateProfile, true);
+        if (savedSteamKey === undefined) delete process.env.STEAM_API_KEY; else process.env.STEAM_API_KEY = savedSteamKey;
         assert.deepEqual(errors, []);
         const report = {
             kind: 'local-http-and-real-handler-with-mocked-upstream',

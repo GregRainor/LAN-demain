@@ -73,7 +73,7 @@ async function run() {
     assert.strictEqual(forced.record.revision, 2);
 
     const reset = vote.newLanResetUpdates('r2', 'Next');
-    for (const key of ['votes', 'events', 'polls', 'steamLibraries', 'economy/ledger']) {
+    for (const key of ['votes', 'events', 'polls', 'economy/ledger']) {
         assert.strictEqual(reset[key], null);
     }
     assert.strictEqual(reset['settings/voteRoundId'], 'r2');
@@ -96,7 +96,8 @@ async function run() {
     assert(start >= 0 && end > start);
     assert(!/players\.forEach|writes\.push|closureAchievements/.test(desktop.slice(start, end)));
     assert(/saveBallotWithRevision/.test(desktop) && /saveBallotWithRevision/.test(mobile));
-    assert(/archiveAndResetLan/.test(desktop) && /archiveAndResetLan/.test(mobile));
+    assert(!Object.hasOwn(reset, 'steamLibraries'), 'Personal libraries survive a new LAN');
+    assert(desktop.includes("'new-lan'") && mobile.includes("'new-lan'"));
     assert(!/archiveVotesOnClose/.test(desktop));
 
     const rules = read('database.rules.json');

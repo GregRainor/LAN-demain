@@ -46,10 +46,18 @@ const commands = {
     verify: 'node scripts/verify-emulator.js',
     browser: 'node scripts/run-browser-tests.js',
     restore: 'node scripts/verify-private-restore.js',
-    all: 'node scripts/run-emulated-tests.js'
+    all: 'node scripts/run-emulated-tests.js',
+    g1: 'node scripts/run-g1-tests.js',
+    render: 'node scripts/run-g1-render-tests.js',
+    commands: 'node scripts/verify-commands.js',
+    commerce: 'node scripts/verify-commerce.js',
+    commandBrowser: 'node scripts/run-g1-command-tests.js',
+    lifecycle: 'node scripts/verify-lifecycle.js',
+    cycleBrowser: 'node scripts/run-g1-cycle-tests.js',
+    g1full: 'node scripts/run-g1-suite.js'
 };
 const mode = process.argv[2] || 'verify';
-if (process.argv.length > 3 || !Object.hasOwn(commands, mode)) throw new Error('Use verify, browser, restore or all; custom commands and real project IDs are not accepted.');
+if (process.argv.length > 3 || !Object.hasOwn(commands, mode)) throw new Error('Use verify, browser, restore, all or g1; custom commands and real project IDs are not accepted.');
 const cli = require.resolve('firebase-tools/lib/bin/firebase.js');
 const args = [
     cli, 'emulators:exec', '--only', 'auth,database', '--project', projectId,

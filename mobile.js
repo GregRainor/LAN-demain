@@ -16,7 +16,7 @@ const googleProvider = new firebase.auth.GoogleAuthProvider();
    cookie « version bureau ». */
 document.cookie = 'lan_vue=; path=/; max-age=0; samesite=lax';
 
-const state = {
+const createMobileState = () => ({
     user: null,
     isAdmin: false,
     isMixologist: false,
@@ -42,10 +42,14 @@ const state = {
     quests: { challenges: {}, claims: {}, suggestions: {} },
     notifs: {},
     libraries: {},
+    librariesStatus: 'loading',
     history: {},
     scores: [],
-    ready: false
-};
+    ready: false,
+    settingsReady: false
+});
+const state = createMobileState();
+const mobileSession = LanRuntime.createSessionScope();
 
 /* Brouillon de vote : le vote en cours de saisie vit ici et non dans la base,
    sinon la moindre mise à jour temps réel effacerait ce que le joueur tape. */
@@ -71,7 +75,6 @@ let firebaseConnected = false;
 /* La LAN terminée, on amène le joueur au bilan une seule fois : ensuite il
    navigue où il veut sans qu'on le ramène de force à chaque mise à jour. */
 let recapShown = false;
-const refs = [];
 const ACHIEVEMENT_REVEAL_SINCE = Date.parse('2026-08-25T11:45:00Z');
 let achievementProfilesReady = false;
 let achievementXpReady = false;
@@ -314,10 +317,7 @@ const SCREEN_TITLES = {
    ========================================================================== */
 
 function phase() {
-    if (state.settings.lanFinished) return 'finished';
-    if (state.settings.isLanActive) return 'lan';
-    if (state.settings.isVotingOpen) return 'vote';
-    return 'waiting';
+    return ({preparation:'waiting', votes:'vote', ready:'waiting', active:'lan', recap:'finished', archived:'finished'})[lanPhase(state.settings, state.votes)];
 }
 
 /* Ce qui appartient à la soirée elle-même : sans LAN lancée, pas de commande
@@ -326,7 +326,7 @@ const LAN_SCREENS = ['miam', 'sondages', 'evenements', 'kocktails', 'boutique'];
 
 function screenAvailable(screen) {
     const p = phase();
-    if (LAN_SCREENS.includes(screen)) return p === 'lan';
+    if (LAN_SCREENS.includes(screen)) return p === 'lan' || !!state.isAdmin;
     if (screen === 'vote') return p === 'vote';
     if (screen === 'bilan') return p === 'finished';
     /* Les cartes restent consultables hors soirée : une collection qui
@@ -410,10 +410,14 @@ function goto(screen, options) {
     if (screen === 'jeux') renderGames();
     if (screen === 'vote') renderVote();
     if (screen === 'cartes') renderCartes();
-    if (screen === 'biblio') renderLibraries();
+    if (screen === 'biblio') {
+        if (Object.values(state.libraries).some(lib => lib && lib.gamepass)) loadGamepass();
+        renderLibraries();
+    }
     if (screen === 'admin') renderAdmin();
     if (screen === 'hauts-faits') renderHautsFaits();
     if (screen === 'defis') renderDefis();
+    mobileRenderer.reveal();
     return true;
 }
 
@@ -531,7 +535,11 @@ function closeSheet() {
    Authentification et présence
    ========================================================================== */
 
-auth.onAuthStateChanged(user => {
+let mobileAuthGeneration = 0;
+async function handleMobileAuth(user, { resume = false } = {}) {
+    const generation = ++mobileAuthGeneration;
+    resume = !!(resume && user && state.user && state.user.uid === user.uid);
+    stopMobileSession({ reset: !resume });
     if (user) {
         if (voteDraftUid !== user.uid) resetMobileVoteDraft(user);
         state.user = user;
@@ -541,15 +549,39 @@ auth.onAuthStateChanged(user => {
         avatar.src = user.photoURL || fallbackAvatar(user.displayName || user.email);
         avatar.alt = user.displayName || '';
         $('m-plus-name').textContent = user.displayName || user.email;
-        boot(user);
+        try {
+            await user.getIdToken();
+            if (generation !== mobileAuthGeneration || auth.currentUser?.uid !== user.uid) return;
+            db.goOnline();
+            boot(user, { resume });
+        } catch (error) { showToast('Connexion impossible : ' + error.message, 'error'); }
     } else {
         state.user = null;
         resetMobileVoteDraft(null);
-        refs.forEach(ref => ref.off());
-        refs.length = 0;
         $('m-auth').style.display = 'flex';
         $('m-app').style.display = 'none';
     }
+}
+
+function stopMobileSession({ reset = true } = {}) {
+    tcgView = null;
+    mobileSession.stop();
+    db.goOffline();
+    firebaseConnected = false;
+    myConnectionRef = null;
+    myConnectionKey = null;
+    tickTimer = null;
+    reportedDbErrors.clear();
+    if (reset) {
+        Object.assign(state, createMobileState());
+        recapShown = false;
+    } else state.ready = false;
+    closeSheet();
+}
+auth.onAuthStateChanged(handleMobileAuth);
+window.addEventListener('pagehide', () => stopMobileSession({ reset: false }));
+window.addEventListener('pageshow', event => {
+    if (event.persisted) handleMobileAuth(auth.currentUser, { resume: true });
 });
 
 $('m-profile-trigger').addEventListener('click', () => {
@@ -571,16 +603,15 @@ $('m-login').addEventListener('click', () => {
         });
 });
 
-$('m-logout').addEventListener('click', () => {
-    const user = auth.currentUser;
-    /* Seulement cette session : le PC du même joueur reste connecté. */
-    if (myConnectionRef) {
-        myConnectionRef.remove();
-        myConnectionRef = null;
-    } else if (user) {
-        db.ref('/status/' + user.uid).remove();
-    }
-    auth.signOut();
+$('m-logout').addEventListener('click', async () => {
+    const button = $('m-logout');
+    button.disabled = true;
+    stopMobileSession();
+    try {
+        // Le retrait de présence est déjà lancé par le nettoyage ; attendre
+        // son accusé de réception bloquerait la déconnexion hors ligne.
+        await auth.signOut();
+    } finally { button.disabled = false; }
 });
 
 /* Le second callback de .on() manquait : quand une lecture échouait (règle
@@ -589,18 +620,22 @@ $('m-logout').addEventListener('click', () => {
    fait tous échouer d'un coup et répéter le même toast n'apprend rien. */
 const reportedDbErrors = new Set();
 
-function watch(path, handler) {
+function watch(path, handler, onError) {
     const ref = db.ref(path);
-    ref.on('value', snapshot => {
-        handler(snapshot.val());
-        if (state.ready) renderAll();
+    let previous;
+    mobileSession.listen(ref, snapshot => {
+        const value = snapshot.val(), signature = JSON.stringify(value);
+        if (signature === previous) return;
+        previous = signature;
+        handler(value);
+        if (state.ready) mobileRenderer.invalidate(path.replace(/^\//, '').replace(/^lan\//, '').split('/')[0]);
     }, error => {
         console.error('Lecture Firebase refusée :', path, error);
+        if (onError) onError(error);
         if (reportedDbErrors.has(path)) return;
         reportedDbErrors.add(path);
         showToast(`Base de données inaccessible (${error.code || 'erreur'}).`, 'error');
     });
-    refs.push(ref);
     return ref;
 }
 
@@ -608,7 +643,7 @@ function watch(path, handler) {
    aucune erreur : la connexion reste en attente et l'application paraît vide
    sans raison. Au bout de dix secondes, on le dit. */
 function watchConnection() {
-    setTimeout(() => {
+    mobileSession.timeout(() => {
         if (firebaseConnected) return;
         console.error('Aucune connexion à la Realtime Database après 10 s.');
         showToast("Connexion impossible. Un bloqueur de contenu ou le mode strict du navigateur peut en être la cause.", 'error');
@@ -638,7 +673,19 @@ function reassertPresence() {
     writeMyPresence(user);
 }
 
-function boot(user) {
+function boot(user, { resume = false } = {}) {
+    mobileSession.start();
+    LanPreparation.attach({button:$('m-preparation'),session:mobileSession,db,getContext:()=>({user:state.user,settings:state.settings,votes:state.votes,profiles:state.profiles,isAdmin:state.isAdmin}),toast:showToast});
+    mobileSession.defer(() => mobileRenderer.stop());
+    mobileSession.defer(() => steamRefresh.reset());
+    mobileSession.interval(() => { if (!document.hidden) steamRefresh.ensure(); }, 3600000);
+    mobileSession.defer(gamepassService.subscribe(mobileSession.guard(() => {
+        if (state.ready) mobileRenderer.invalidate('steamLibraries');
+    })));
+    mobileSession.on(document, 'visibilitychange', () => {
+        if (!document.hidden) steamRefresh.ensure();
+        if (!document.hidden && Object.values(state.libraries).some(lib => lib && lib.gamepass)) loadGamepass();
+    });
     achievementProfilesReady = false;
     achievementXpReady = false;
     achievementRevealQueue = [];
@@ -648,8 +695,12 @@ function boot(user) {
        du PC, et fermer l'un effaçait la présence de l'autre. */
     myConnectionRef = db.ref('/status/' + user.uid).push();
     myConnectionKey = myConnectionRef.key;
+    const connection = myConnectionRef;
+    mobileSession.defer(() => {
+        connection.remove().then(() => connection.onDisconnect().cancel()).catch(() => {});
+    });
     watchConnection();
-    db.ref('.info/connected').on('value', snap => {
+    mobileSession.listen(db.ref('.info/connected'), snap => {
         firebaseConnected = snap.val() === true;
         if (!firebaseConnected) return;
         writeMyPresence(user);
@@ -664,22 +715,24 @@ function boot(user) {
             lastSeen: Date.now()
         }).catch(() => { /* profil non critique */ });
         profileRef.child('name').once('value')
-            .then(snap => {
+            .then(mobileSession.guard(snap => {
                 if (!snap.exists() || !snap.val()) {
                     profileRef.child('name').set(user.displayName || user.email || '');
                 }
-            })
+            }))
             .catch(() => { /* profil non critique */ });
     });
 
     watch('lan/settings', value => {
+        const settingsWereReady = state.settingsReady;
+        state.settingsReady = true;
         const previousRound = activeVoteRoundId(state.settings);
         state.settings = Object.assign({ isVotingOpen: false, isLanActive: false, lanFinished: false, lanName: 'LAN Demain', topGamesCount: 10 }, value || {});
         state.scores = calculateScores(state.votes, state.settings);
         const nextRound = activeVoteRoundId(state.settings);
         if (previousRound !== nextRound) {
             resetMobileVoteDraft(state.user);
-            if (state.ready) showToast('Nouvelle LAN : l’ancien brouillon a été rangé.', 'success');
+            if (settingsWereReady && state.ready) showToast('Nouvelle LAN : l’ancien brouillon a été rangé.', 'success');
         }
     });
     watch('lan/votes', value => {
@@ -720,17 +773,24 @@ function boot(user) {
     watch('lan/events', value => { state.events = value || {}; });
     watch('lan/cocktails', value => { state.cocktails = value || {}; });
     watch('lan/economy', value => { state.economy = value || {}; sealBoughtPacks(); });
-    watch('lan/tcg', value => { state.tcg = value || {}; sealBoughtPacks(); });
-    watch('lan/steamLibraries', value => { state.libraries = value || {}; });
+    watch('lan/tcg', value => { state.tcg = value || {}; tcgView = null; sealBoughtPacks(); });
+    watch('lan/steamLibraries', value => {
+        state.libraries = value || {};
+        steamRefresh.ensure();
+        state.librariesStatus = Object.keys(state.libraries).length ? 'ready' : 'empty';
+        if (Object.values(state.libraries).some(lib => lib && lib.gamepass)) loadGamepass();
+    }, () => {
+        state.librariesStatus = 'error';
+        renderLibraries();
+    });
     watch('lan/history', value => {
         state.history = value || {};
-        renderCartes();
     });
     watch('lan/xp', value => {
         state.xp = value || {};
         achievementXpReady = true;
         grantPendingAchievements();
-        if (state.isAdmin) renderMobileAchievementAdmin();
+        mobileRenderer.invalidate('xp');
         queuePendingMobileAchievementReveals();
     });
     watch('lan/challenges', value => { state.quests.challenges = value || {}; });
@@ -743,13 +803,14 @@ function boot(user) {
     state.ready = true;
     /* Racine de l'historique de navigation : sans elle, le premier retour du
        téléphone quitterait l'application au lieu de revenir à Soirée. */
-    history.replaceState({ screen: 'soiree' }, '');
+    if (!resume) goto('soiree', { fromHistory: true, silent: true });
+    history.replaceState({ screen: currentScreen }, '');
     renderAll();
 
     /* Un seul minuteur pour toute la page : les comptes à rebours des sondages
        et des commandes se rafraîchissent ensemble. */
-    setInterval(() => {
-        if (currentScreen === 'soiree' || currentScreen === 'sondages' || currentScreen === 'miam') renderAll();
+    mobileSession.interval(() => {
+        refreshMobileTimeLabels();
     }, 30000);
 }
 
@@ -757,10 +818,60 @@ function boot(user) {
    Rendu global
    ========================================================================== */
 
+const mobileRenderer = LanRuntime.createRenderer();
+{
+    const add = (name, domains, render, screens) => mobileRenderer.add(name, domains.split(' '), render,
+        () => state.ready && (!screens || screens.includes(currentScreen)));
+    add('header', 'settings', renderHeader);
+    add('presence', 'status users votes', renderPresence);
+    add('home', 'settings votes status users events history', renderEditorialHome, ['soiree']);
+    add('schedule', 'settings', renderWhenWhere, ['soiree']);
+    add('teaser', 'settings votes', renderSealedTeaser, ['soiree']);
+    add('soiree', 'settings votes events economy claims status users cocktails foodRuns polls', renderSoiree, ['soiree']);
+    add('polls', 'polls roles settings users', renderPolls, ['sondages']);
+    add('food', 'foodRuns roles settings users', renderFood, ['miam']);
+    add('events', 'events roles settings users', renderEvents, ['evenements']);
+    add('cocktails', 'cocktails roles settings users', renderKocktails, ['kocktails']);
+    add('shop', 'economy xp tcg roles settings users', renderBoutique, ['boutique']);
+    add('achievements', 'xp users history claims tcg', renderHautsFaits, ['hauts-faits']);
+    add('quests', 'challenges claims suggestions roles users', renderDefis, ['defis']);
+    add('grants', 'xp claims economy tcg history users roles', grantPendingAchievements);
+    add('cards', 'tcg history roles settings users', renderCartes, ['cartes']);
+    add('library', 'steamLibraries', renderLibraries, ['biblio']);
+    add('history', 'history', renderHistory, ['historique']);
+    add('admin', 'settings roles users votes', renderAdmin, ['admin']);
+    add('adminAwards', 'xp users', () => { if (state.isAdmin) renderMobileAchievementAdmin(); }, ['admin']);
+    add('plus', 'settings roles polls foodRuns tcg economy notifications', renderPlus, ['plus']);
+    add('badges', 'notifications foodRuns polls economy roles settings', renderBadges);
+    add('locks', 'settings roles', renderLocks);
+    add('games', 'votes settings steamLibraries', renderGames, ['jeux']);
+    add('vote', 'votes settings', renderVote, ['vote']);
+    add('recap', 'settings history economy xp claims votes events users polls foodRuns tcg', () => {
+        if (state.settings.lanFinished) { renderRecap(); if (!recapShown) { recapShown = true; goto('bilan'); } }
+    });
+}
+
+function mobileTimeLabel(at, prefix = '') {
+    const node = el('span', 'm-chip m-chip--live', prefix + remaining(at));
+    node.dataset.closesAt = at;
+    node.dataset.timePrefix = prefix;
+    return node;
+}
+
+function refreshMobileTimeLabels() {
+    document.querySelectorAll('[data-closes-at]').forEach(node => {
+        const left = remaining(Number(node.dataset.closesAt));
+        const next = left ? (node.dataset.timePrefix || '') + left : 'Terminé';
+        if (node.textContent !== next) node.textContent = next;
+        if (!left) {
+            const pollCard = node.closest('[data-poll-id]');
+            if (pollCard) pollCard.querySelectorAll('.m-opt').forEach(button => { button.disabled = true; });
+        }
+    });
+}
+
 function renderAll() {
-    /* Le rejeu des cartes est recalculé une fois par passe, pas une fois par
-       section : c'est le seul calcul de ce fichier qui parcourt tout. */
-    tcgView = null;
+    // Réservé à l'initialisation explicite. Les snapshots utilisent mobileRenderer.
     renderHeader();
     renderPresence();
     renderEditorialHome();
@@ -1140,7 +1251,7 @@ function renderSoiree() {
         const top = el('div', 'm-card__top');
         top.appendChild(el('h3', 'm-card__title', run.place || 'Commande'));
         const left = remaining(run.closesAt);
-        if (left) top.appendChild(el('span', 'm-chip m-chip--live', `ferme dans ${left}`));
+        if (left) top.appendChild(mobileTimeLabel(run.closesAt, 'ferme dans '));
         card.appendChild(top);
         card.appendChild(el('p', 'm-card__meta', `Ouverte par ${run.createdByName || 'un joueur'} · ${items.length} article${items.length > 1 ? 's' : ''} · ${money(total)}`));
         const btn = el('button', 'm-btn m-btn--solid m-btn--full', 'Ajouter ma commande');
@@ -1783,13 +1894,14 @@ function buildPollCard(id, poll, compact) {
     const myVote = (poll.votes || {})[uid];
 
     const card = el('article', 'm-card');
+    card.dataset.pollId = id;
     const top = el('div', 'm-card__top');
     top.appendChild(el('h3', 'm-card__title', poll.question || 'Sondage'));
     if (closed) {
         top.appendChild(el('span', 'm-chip m-chip--closed', 'clos'));
     } else {
         const left = remaining(poll.closesAt);
-        if (left) top.appendChild(el('span', 'm-chip m-chip--live', left));
+        if (left) top.appendChild(mobileTimeLabel(poll.closesAt));
         else if (poll.audience) top.appendChild(el('span', 'm-chip m-chip--gold', 'pour toi'));
     }
     card.appendChild(top);
@@ -1999,7 +2111,7 @@ function buildRunCard(id, run, drafts) {
         top.appendChild(el('span', 'm-chip m-chip--closed', 'fermée'));
     } else {
         const left = remaining(run.closesAt);
-        if (left) top.appendChild(el('span', 'm-chip m-chip--live', left));
+        if (left) top.appendChild(mobileTimeLabel(run.closesAt));
     }
     card.appendChild(top);
     card.appendChild(el('p', 'm-card__meta', `Ouverte par ${run.createdByName || 'un joueur'} · ${items.length} article${items.length > 1 ? 's' : ''}`));
@@ -2541,50 +2653,50 @@ function renderPlus() {
 
 /* Catalogue Game Pass : API non officielle, donc une panne ne doit rien
    casser. Même clé de cache que l'interface bureau, valable 24 h. */
-const GAMEPASS_STORE = 'lan-demain:gamepass:v1';
-const GAMEPASS_TTL = 24 * 60 * 60 * 1000;
-let gamepassCatalog = null;
-let gamepassPromise = null;
+const steamRefresh = LanRuntime.createSteamLibraryRefresh({ db, session: mobileSession, getUser: () => auth.currentUser,
+    getLibraries: () => state.libraries, isAdmin: () => state.isAdmin, stamp: firebase.database.ServerValue.TIMESTAMP });
+const gamepassService = LanRuntime.createGamepassCatalog({ storage: LanRuntime.browserStorage() });
+function loadGamepass(options) { return gamepassService.ensure(options); }
 
-function loadGamepass() {
-    if (gamepassCatalog) return Promise.resolve(gamepassCatalog);
-    if (gamepassPromise) return gamepassPromise;
-    try {
-        const raw = localStorage.getItem(GAMEPASS_STORE);
-        if (raw) {
-            const data = JSON.parse(raw);
-            if (data && Date.now() - data.ts < GAMEPASS_TTL && Array.isArray(data.games)) {
-                gamepassCatalog = data.games.map(normalizeGameName);
-                return Promise.resolve(gamepassCatalog);
-            }
-        }
-    } catch (error) {
-        console.debug('Cache Game Pass illisible:', error);
+function renderMobileGamepassStatus(needed) {
+    const mount = $('m-gamepass-status');
+    if (!mount) return;
+    mount.replaceChildren();
+    mount.hidden = !needed;
+    mount.style.marginBottom = '12px';
+    const { status, games } = gamepassService.state();
+    mount.dataset.state = status;
+    if (!needed) return;
+    const messages = {
+        idle: 'Catalogue Game Pass en attente.',
+        loading: 'Chargement du catalogue Game Pass…',
+        ready: 'Game Pass : ' + games.length + ' jeux disponibles.',
+        empty: 'Le catalogue Game Pass ne contient aucun jeu pour le moment.',
+        error: 'Catalogue Game Pass indisponible. Les jeux Steam restent affichés.'
+    };
+    mount.appendChild(el('p', 'm-card__meta', messages[status]));
+    if (status !== 'loading') {
+        const retry = el('button', 'm-btn m-btn--quiet m-btn--sm', status === 'error' ? 'Réessayer Game Pass' : 'Actualiser Game Pass');
+        retry.type = 'button';
+        retry.addEventListener('click', () => loadGamepass({ force: true }));
+        mount.appendChild(retry);
     }
-    gamepassPromise = fetch('/api/gamepass-catalog')
-        .then(res => (res.ok ? res.json() : null))
-        .then(data => {
-            const games = (data && data.games) ? data.games : [];
-            try {
-                localStorage.setItem(GAMEPASS_STORE, JSON.stringify({ ts: Date.now(), games }));
-            } catch (error) {
-                console.debug('Catalogue Game Pass non mis en cache:', error);
-            }
-            gamepassCatalog = games.map(normalizeGameName);
-            return gamepassCatalog;
-        })
-        .catch(error => {
-            console.debug('Catalogue Game Pass indisponible:', error);
-            gamepassCatalog = [];
-            return gamepassCatalog;
-        });
-    return gamepassPromise;
 }
 
 let biblioQuery = '';
 
 function renderLibraries() {
     const libs = Object.entries(state.libraries).filter(([, lib]) => !!lib);
+    const libraryStatus = state.librariesStatus;
+    $('m-biblio-list').dataset.state = libraryStatus;
+    if (libraryStatus === 'loading' || libraryStatus === 'error') {
+        const message = libraryStatus === 'loading' ? 'Chargement des bibliothèques…' : 'Bibliothèques indisponibles. Reconnecte-toi pour réessayer.';
+        $('m-steam-libs').replaceChildren(emptyState(message));
+        $('m-biblio-list').replaceChildren(emptyState(message));
+        $('m-biblio-count').textContent = '';
+        renderMobileGamepassStatus(false);
+        return;
+    }
 
     /* Comptes liés */
     const linked = $('m-steam-libs');
@@ -2616,6 +2728,19 @@ function renderLibraries() {
             gpWrap.appendChild(el('span', null, 'Abonné au PC Game Pass'));
             card.appendChild(gpWrap);
 
+            if (lib.addedBy === auth.currentUser?.uid || state.isAdmin) {
+                const refresh = el('button', 'm-btn m-btn--quiet m-btn--sm', 'Actualiser');
+                refresh.dataset.steamRefresh = id;
+                refresh.addEventListener('click', async () => {
+                    const current = mobileSession.guard(() => true);
+                    refresh.disabled = true; refresh.textContent = 'Actualisation…';
+                    try { const changed = await steamRefresh.refresh(id, { force: true }); if (current()) showToast(changed ? 'Bibliothèque actualisée.' : 'Bibliothèque déjà à jour ou retirée.', 'success'); }
+                    catch (error) { if (current()) showToast(error.message, 'error'); }
+                    finally { refresh.disabled = false; refresh.textContent = 'Actualiser'; }
+                });
+                card.appendChild(refresh);
+            }
+
             const del = el('button', 'm-btn m-btn--quiet m-btn--sm', 'Retirer cette bibliothèque');
             del.addEventListener('click', () => {
                 db.ref(`lan/steamLibraries/${id}`).remove()
@@ -2634,19 +2759,25 @@ function renderLibraries() {
         games: Array.isArray(lib.games) ? lib.games : []
     }));
 
+    const anyGamepass = owners.some(o => o.gamepass);
+    const gamepassGames = gamepassService.state().games;
     const byGame = new Map();
     owners.forEach(owner => {
-        owner.games.forEach(game => {
+        const seen = new Set();
+        const ownedGames = owner.gamepass ? owner.games.concat(gamepassGames) : owner.games;
+        ownedGames.forEach(game => {
             const label = typeof game === 'string' ? game : game.name;
             if (!label) return;
             const key = normalizeGameName(label);
+            if (seen.has(key)) return;
+            seen.add(key);
             if (!byGame.has(key)) byGame.set(key, { name: label, owners: [] });
             byGame.get(key).owners.push(owner.name);
         });
     });
 
-    const anyGamepass = owners.some(o => o.gamepass);
-    const catalog = gamepassCatalog || [];
+    const catalog = gamepassService.state().games.map(game => normalizeGameName(game.name));
+    renderMobileGamepassStatus(anyGamepass);
 
     let list = [...byGame.values()].sort((a, b) => {
         if (b.owners.length !== a.owners.length) return b.owners.length - a.owners.length;
@@ -2664,7 +2795,6 @@ function renderLibraries() {
     mount.innerHTML = '';
     if (!list.length) {
         mount.appendChild(emptyState(byGame.size ? 'Aucun jeu ne correspond.' : 'Lie un compte Steam pour voir ce que vous avez en commun.'));
-        loadGamepass().then(() => { if (currentScreen === 'biblio') renderLibraries(); });
         return;
     }
 
@@ -2692,14 +2822,6 @@ function renderLibraries() {
     card.appendChild(rank);
     mount.appendChild(card);
 
-    loadGamepass().then(cat => {
-        /* Le catalogue arrive après coup : on redessine une fois pour poser
-           les pastilles Game Pass, sans boucler. */
-        if (cat && cat.length && currentScreen === 'biblio' && !renderLibraries.gamepassDone) {
-            renderLibraries.gamepassDone = true;
-            renderLibraries();
-        }
-    });
 }
 
 $('m-biblio-search').addEventListener('input', (e) => {
@@ -2716,9 +2838,11 @@ $('m-steam-link').addEventListener('click', async () => {
     if (!profile) { showToast('Colle une URL de profil Steam.', 'error'); return; }
 
     status.textContent = 'Récupération de la bibliothèque…';
+    const sessionIsCurrent = mobileSession.guard(() => true);
     try {
-        const res = await fetch(`/api/steam-library?profile=${encodeURIComponent(profile)}`);
+        const res = await fetch(`/api/steam-library?profile=${encodeURIComponent(profile)}&refresh=1`);
         const data = await res.json();
+        if (!sessionIsCurrent()) return;
 
         if (data.missingKey) {
             status.textContent = 'La clé API Steam n\'est pas configurée côté serveur.';
@@ -2737,21 +2861,18 @@ $('m-steam-link').addEventListener('click', async () => {
         }
 
         const label = data.personaName || `Steam ${data.steamId}`;
-        await db.ref(`lan/steamLibraries/${data.steamId}`).set({
-            steamId: data.steamId,
-            personaName: label,
-            avatar: data.avatar || null,
-            profileUrl: data.profileUrl || null,
-            games: (data.games || []).slice(0, 500),
-            addedBy: user.uid,
-            addedByName: user.displayName || null,
-            updatedAt: firebase.database.ServerValue.TIMESTAMP
-        });
+        LanRuntime.steamLibraryRecord(data, null, user, firebase.database.ServerValue.TIMESTAMP);
+        await db.ref(`lan/steamLibraries/${data.steamId}`).transaction(existing => {
+            if (!sessionIsCurrent()) return;
+            return LanRuntime.steamLibraryRecord(data, existing, user, firebase.database.ServerValue.TIMESTAMP);
+        }, undefined, false);
 
+        if (!sessionIsCurrent()) return;
         status.textContent = `${data.gameCount} jeux importés pour ${label}.`;
         showToast(`${data.gameCount} jeux importés pour ${label} !`, 'success');
         input.value = '';
     } catch (error) {
+        if (!sessionIsCurrent()) return;
         status.textContent = 'Impossible de récupérer la bibliothèque.';
         showToast('Erreur : ' + error.message, 'error');
     }
@@ -2806,6 +2927,7 @@ function renderHistory() {
             }
         }
 
+        card.appendChild(LanRuntime.archiveDetails(entry));
         if (state.isAdmin) {
             const del = el('button', 'm-btn m-btn--quiet m-btn--sm', 'Supprimer de l\'historique');
             del.addEventListener('click', () => {
@@ -3202,7 +3324,7 @@ $('m-role-assign').addEventListener('click', () => {
 
 $('m-toggle-voting').addEventListener('click', () => {
     const opening = !state.settings.isVotingOpen;
-    db.ref('lan/settings').update({ isVotingOpen: opening })
+    LanRuntime.sendCommand(state.user, state.settings, 'set-phase', { phase: opening ? 'votes' : 'ready' })
         .then(() => showToast(opening ? 'Le vote est ouvert.' : 'Le vote est clos.', 'success'))
         .catch(e => showToast('Erreur : ' + e.message, 'error'));
 });
@@ -3212,11 +3334,7 @@ $('m-finish-lan').addEventListener('click', () => {
         'Terminer la soirée et afficher le bilan à tout le monde ? Aucune donnée n\'est effacée.',
         'Clôturer',
         () => {
-            db.ref('lan/settings').update({
-                isLanActive: false,
-                lanFinished: true,
-                lanClosedAt: firebase.database.ServerValue.TIMESTAMP
-            }).then(() => {
+            LanRuntime.sendCommand(state.user, state.settings, 'close', {}).then(() => {
                 showToast('La LAN est terminée.', 'success');
                 knownPlayers()
                     .filter(p => p.uid !== (state.user && state.user.uid))
@@ -3229,7 +3347,7 @@ $('m-finish-lan').addEventListener('click', () => {
 $('m-reopen-lan').addEventListener('click', () => {
     confirmSheet('Rouvrir cette LAN ? Tout le monde repasse en mode soirée.', 'Rouvrir', () => {
         recapShown = false;
-        db.ref('lan/settings').update({ isLanActive: true, lanFinished: false })
+        LanRuntime.sendCommand(state.user, state.settings, 'reopen', {})
             .then(() => { showToast('La LAN est rouverte.', 'success'); goto('soiree'); })
             .catch(e => showToast('Erreur : ' + e.message, 'error'));
     });
@@ -3238,140 +3356,18 @@ $('m-reopen-lan').addEventListener('click', () => {
 $('m-new-lan').addEventListener('click', () => {
     const newName = $('m-new-lan-name').value.trim();
     confirmSheet(
-        'Archiver la soirée en cours puis repartir de zéro ? Les votes, événements, sondages, commandes, one-shots et bibliothèques sont effacés. La carte des kocktails est conservée, ainsi que les cartes à collectionner : une collection ne se réinitialise pas.',
+        'Archiver la soirée en cours puis repartir de zéro ? Les votes, événements, sondages, commandes et one-shots sont archivés puis remis à zéro. Les bibliothèques sont conservées. La carte des kocktails est conservée, ainsi que les cartes à collectionner : une collection ne se réinitialise pas.',
         'Démarrer',
         () => startNewLan(newName),
         true
     );
 });
 
-function mobileTcgStandingsForArchive() {
-    const set = tcgCurrentSet(state.tcg);
-    if (!set) return null;
-    const cards = tcgCards(state.tcg);
-    const board = tcgLeaderboard(set.cards || {}, cards, economyPlayers())
-        .map(row => ({
-            name: playerName(row.uid),
-            owned: row.owned,
-            total: row.total,
-            foils: row.foils
-        }));
-    return board.length ? { setName: set.name || '', standings: board } : null;
-}
-
-/* Même attribution que sur PC. Les clés sont déterministes : si un téléphone
-   et un PC clôturent presque ensemble, Firebase remplace la même récompense au
-   lieu de compter l'XP deux fois. */
-async function awardLanExperienceMobile(lanId, archivedVotes, previousEconomy) {
-    const data = Object.assign({}, achData(), {
-        economy: previousEconomy,
-        votes: archivedVotes,
-        settings: state.settings
-    });
-    const players = Array.from(new Set(economyPlayers().concat(Object.keys(archivedVotes || {}))));
-    const writes = [];
-    const titles = [];
-    const by = (auth.currentUser && auth.currentUser.uid) || null;
-
-    voterIds(archivedVotes, state.settings).forEach(uid => {
-        const awardId = attendanceAwardId(uid, lanId);
-        if (hasXpAward(state.xp, awardId)) return;
-        writes.push(db.ref('lan/xp/awards/' + awardId).set({
-            uid: uid,
-            delta: XP.LAN_ATTENDANCE,
-            type: 'attendance',
-            reason: state.settings.lanName ? 'Soirée ' + state.settings.lanName : 'Une soirée de plus',
-            refId: lanId,
-            by: by,
-            ts: firebase.database.ServerValue.TIMESTAMP
-        }));
-    });
-
-    lanTitles(data, players).forEach(entry => {
-        const awardId = entry.uid + '__title__' + lanId + '__' + entry.title.id;
-        titles.push({
-            id: entry.title.id,
-            label: entry.title.label,
-            name: playerName(entry.uid),
-            value: entry.value
-        });
-        if (hasXpAward(state.xp, awardId)) return;
-        writes.push(db.ref('lan/xp/awards/' + awardId).set({
-            uid: entry.uid,
-            delta: entry.title.xp,
-            type: 'title',
-            reason: entry.title.label,
-            refId: lanId,
-            by: by,
-            ts: firebase.database.ServerValue.TIMESTAMP
-        }));
-    });
-
-    players.forEach(uid => {
-        closureAchievements(data, uid).forEach(ach => {
-            const awardId = achievementAwardId(uid, ach.id);
-            if (hasXpAward(state.xp, awardId) || isXpAwardRevoked(state.xp, awardId)) return;
-            writes.push(db.ref('lan/xp/awards/' + awardId).set({
-                uid: uid,
-                delta: ach.xp,
-                type: 'achievement',
-                reason: ach.label,
-                refId: ach.id,
-                by: by,
-                ts: firebase.database.ServerValue.TIMESTAMP
-            }));
-        });
-    });
-
-    await Promise.allSettled(writes);
-    return titles;
-}
-
-/* Miroir exact de l'interface bureau : une lecture fraîche, une archive à clé
-   déterministe, puis une seule mise à jour multipath pour changer de cycle. */
+/* Le serveur clôture, archive puis initialise la nouvelle LAN. */
 async function startNewLan(newName) {
     try {
-        const previousName = state.settings.lanName || 'LAN Demain';
-        const roundId = activeVoteRoundId(state.settings);
-        const [votesSnap, eventsSnap, cocktailsSnap, economySnap] = await Promise.all([
-            db.ref('lan/votes').once('value'),
-            db.ref('lan/events').once('value'),
-            db.ref('lan/cocktails/oneshot').once('value'),
-            db.ref('lan/economy').once('value')
-        ]);
-        const archivedVotes = votesSnap.val() || {};
-        const sortedGames = calculateScores(archivedVotes);
-        const previousEconomy = economySnap.val() || {};
-        const finalStandings = economyLeaderboard(previousEconomy, economyPlayers())
-            .map(row => ({ name: playerName(row.uid), balance: row.balance }));
-        const economyHadActivity = ['ledger', 'ticks', 'purchases']
-            .some(key => economySnap.child(key).exists());
-        const archivedTcg = tcgArchiveSnapshot(state.tcg);
-        const hadContent = sortedGames.length > 0 || eventsSnap.exists() || cocktailsSnap.exists()
-            || economyHadActivity || !!archivedTcg;
-        const awardedTitles = hadContent
-            ? await awardLanExperienceMobile(roundId, archivedVotes, previousEconomy)
-            : [];
-        const nextRoundId = createVoteRoundId();
-
-        if (hadContent) {
-            await archiveAndResetLan(db, roundId, {
-                name: previousName,
-                date: new Date().toLocaleDateString('fr-FR'),
-                timestamp: firebase.database.ServerValue.TIMESTAMP,
-                roundId: roundId,
-                topGames: sortedGames.slice(0, state.settings.topGamesCount || 10),
-                votes: archivedVotes,
-                events: eventsSnap.val() || null,
-                oneshotCocktails: cocktailsSnap.val() || null,
-                economyStandings: finalStandings.length ? finalStandings : null,
-                tcgStandings: mobileTcgStandingsForArchive(),
-                tcgArchive: archivedTcg,
-                lanTitles: awardedTitles.length ? awardedTitles : null
-            }, newLanResetUpdates(nextRoundId, newName));
-        } else {
-            await db.ref('lan').update(newLanResetUpdates(nextRoundId, newName));
-        }
+        const result = await LanRuntime.sendCommand(state.user, state.settings, 'new-lan', { name: newName || '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+        const sortedGames = result.games || [];
 
         resetMobileVoteDraft(state.user);
         recapShown = false;
@@ -3420,6 +3416,8 @@ $('m-btn-notifs').addEventListener('click', () => {
    Bilan de fin de LAN
    ========================================================================== */
 
+function mobileRecapSnapshot() { return readLanArchive(state.history[state.settings.snapshotKey]).snapshot; }
+function mobileRecapName(uid) { return mobileRecapSnapshot()?.participants?.[uid]?.name || playerName(uid); }
 function mobileRecapWinnerNames(uids) {
     const names = (uids || []).map(playerName);
     if (names.length <= 2) return names.join(' & ');
@@ -3463,7 +3461,7 @@ function buildMobileRecapRanking(group, index) {
     group.rows.forEach(row => {
         const item = el('li', 'm-recap-ranking__row');
         item.appendChild(el('span', 'm-recap-ranking__position', String(row.rank)));
-        item.appendChild(el('span', 'm-recap-ranking__name', playerName(row.uid)));
+        item.appendChild(el('span', 'm-recap-ranking__name', mobileRecapName(row.uid)));
         item.appendChild(el('strong', 'm-recap-ranking__value', group.format(row)));
         list.appendChild(item);
     });
@@ -3472,29 +3470,34 @@ function buildMobileRecapRanking(group, index) {
 }
 
 function renderRecap() {
+    const frozen = mobileRecapSnapshot();
+    const recap = frozen ? { ...frozen, scores: frozen.gameRanking } : state;
     const mount = $('m-recap');
+    const snapshotKey = frozen ? frozen.lanId + ':' + frozen.revision + ':' + frozen.closedAt + ':' + state.isAdmin : '';
+    if (snapshotKey && mount.dataset.snapshotKey === snapshotKey && mount.firstChild) return;
+    mount.dataset.snapshotKey = snapshotKey;
     mount.innerHTML = '';
     const box = el('div', 'm-recap');
 
     const hero = el('div', 'm-recap__hero');
-    hero.appendChild(el('h2', 'm-recap__title', state.settings.lanName || 'LAN Demain'));
-    hero.appendChild(el('p', 'm-recap__sub', state.settings.lanClosedAt ? `Terminée ${timeAgo(state.settings.lanClosedAt)}` : 'C\'est terminé.'));
+    hero.appendChild(el('h2', 'm-recap__title', recap.settings.lanName || 'LAN Demain'));
+    hero.appendChild(el('p', 'm-recap__sub', recap.settings.lanClosedAt ? `Terminée ${timeAgo(recap.settings.lanClosedAt)}` : 'C\'est terminé.'));
     box.appendChild(hero);
 
-    if (state.scores.length) {
+    if (recap.scores.length) {
         const section = el('div', 'm-section');
         const head = el('div', 'm-section__head');
         head.appendChild(el('h2', 'm-section__title', 'Le podium'));
         section.appendChild(head);
-        section.appendChild(buildRankList(state.scores.slice(0, 3)));
+        section.appendChild(buildRankList(recap.scores.slice(0, 3)));
         box.appendChild(section);
     }
 
-    const foodItems = Object.values(state.foodRuns)
+    const foodItems = Object.values(recap.foodRuns)
         .flatMap(run => Object.values((run && run.items) || {}));
     const foodTotal = foodItems.reduce((sum, item) => sum + (Number(item.price) || 0), 0);
     const recapSince = latestLanArchiveTimestamp(state.history);
-    const highlights = lanRecapHighlights(
+    const highlights = frozen?.highlights || lanRecapHighlights(
         state.economy, state.tcg, economyPlayers(), state.quests, recapSince
     );
 
@@ -3572,12 +3575,12 @@ function renderRecap() {
     }
 
     const rows = [
-        ['Joueurs', voterIds(state.votes, state.settings).length, String(voterIds(state.votes, state.settings).length), '◉', 'people'],
-        ['Jeux proposés', state.scores.length, String(state.scores.length), '▶', 'games'],
-        ['Événements', sortedEvents().length, String(sortedEvents().length), '◆', 'events'],
-        ['Créations kocktails', Object.keys(state.cocktails.oneshot || {}).length, String(Object.keys(state.cocktails.oneshot || {}).length), '◌', 'social'],
-        ['Sondages', Object.keys(state.polls).length, String(Object.keys(state.polls).length), '?', 'votes'],
-        ['Commandes groupées', Object.keys(state.foodRuns).length, String(Object.keys(state.foodRuns).length), '+', 'food'],
+        ['Joueurs', voterIds(recap.votes, recap.settings).length, String(voterIds(recap.votes, recap.settings).length), '◉', 'people'],
+        ['Jeux proposés', recap.scores.length, String(recap.scores.length), '▶', 'games'],
+        ['Événements', Object.keys(recap.events || {}).length, String(Object.keys(recap.events || {}).length), '◆', 'events'],
+        ['Créations kocktails', Object.keys(recap.cocktails.oneshot || {}).length, String(Object.keys(recap.cocktails.oneshot || {}).length), '◌', 'social'],
+        ['Sondages', Object.keys(recap.polls).length, String(Object.keys(recap.polls).length), '?', 'votes'],
+        ['Commandes groupées', Object.keys(recap.foodRuns).length, String(Object.keys(recap.foodRuns).length), '+', 'food'],
         ['Total bouffe', foodTotal, `${foodTotal.toFixed(2).replace('.', ',')} €`, '€', 'food'],
         ['Złotych gagnés', highlights.totalEarned, formatPoints(highlights.totalEarned), 'ZŁ', 'economy'],
         ['Złotych dépensés', highlights.totalSpent, formatPoints(highlights.totalSpent), '↗', 'economy'],
@@ -3601,6 +3604,7 @@ function renderRecap() {
         box.appendChild(section);
     }
 
+    if (frozen) box.appendChild(LanRuntime.archiveDetails(state.history[state.settings.snapshotKey]));
     mount.appendChild(box);
 }
 
@@ -3642,7 +3646,7 @@ function startTickEngine() {
     /* On sonde plus souvent que l'intervalle : le joueur arrive au milieu
        d'une tranche, et attendre dix minutes pleines pour la première serait
        perçu comme une panne. */
-    tickTimer = setInterval(claimTick, 60000);
+    tickTimer = mobileSession.interval(claimTick, 60000);
     claimTick();
 }
 
@@ -3830,7 +3834,7 @@ function openMobileDuelComposer() {
                 status: 'pending',
                 createdAt: firebase.database.ServerValue.TIMESTAMP
             };
-            db.ref('lan/economy/duels').push().set(duel)
+            LanRuntime.sendCommand(user, state.settings, 'duel-create', { opponentUid: duel.opponentUid, game: duel.game, wager: duel.wager })
                 .then(() => sendNotification(opponent.value,
                     duel.challengerName + ' te défie sur ' + duel.game + ' pour ' + formatPoints(amount) + '.', 'alert'))
                 .then(() => { closeSheet(); showToast('Duel envoyé !', 'success'); })
@@ -3847,10 +3851,7 @@ function answerMobileDuel(duel, accepted) {
         showToast('Ton solde disponible ne couvre plus cette mise.', 'error');
         return;
     }
-    db.ref('lan/economy/duels/' + duel.id).update({
-        status: accepted ? 'accepted' : 'refused',
-        answeredAt: firebase.database.ServerValue.TIMESTAMP
-    }).then(() => sendNotification(duel.challengerUid,
+    LanRuntime.sendCommand(user, state.settings, 'duel-answer', { duelId: duel.id, accepted }).then(() => sendNotification(duel.challengerUid,
         (user.displayName || duel.opponentName)
             + (accepted ? ' accepte' : ' refuse') + ' ton duel sur ' + duel.game + '.',
         accepted ? 'success' : 'info'))
@@ -3871,29 +3872,7 @@ function finishMobileDuel(duel, winnerUid) {
             winnerName + ' recevra le pot de ' + formatPoints(wager * 2) + '.'));
         const go = el('button', 'm-btn m-btn--solid m-btn--full', 'Valider le résultat');
         go.addEventListener('click', () => {
-            const update = {};
-            const stakeA = db.ref('lan/economy/ledger').push().key;
-            const stakeB = db.ref('lan/economy/ledger').push().key;
-            const prize = db.ref('lan/economy/ledger').push().key;
-            const ts = firebase.database.ServerValue.TIMESTAMP;
-            update['lan/economy/ledger/' + stakeA] = {
-                uid: duel.challengerUid, delta: -wager, type: 'duel-stake',
-                reason: 'Mise — ' + duel.game, refId: duel.id, ts: ts
-            };
-            update['lan/economy/ledger/' + stakeB] = {
-                uid: duel.opponentUid, delta: -wager, type: 'duel-stake',
-                reason: 'Mise — ' + duel.game, refId: duel.id, ts: ts
-            };
-            update['lan/economy/ledger/' + prize] = {
-                uid: winnerUid, delta: wager * 2, type: 'duel-prize',
-                reason: 'Victoire — ' + duel.game, refId: duel.id, ts: ts
-            };
-            update['lan/economy/duels/' + duel.id + '/status'] = 'completed';
-            update['lan/economy/duels/' + duel.id + '/winnerUid'] = winnerUid;
-            update['lan/economy/duels/' + duel.id + '/winnerName'] = winnerName;
-            update['lan/economy/duels/' + duel.id + '/resolvedBy'] = user.uid;
-            update['lan/economy/duels/' + duel.id + '/resolvedAt'] = ts;
-            db.ref().update(update)
+            LanRuntime.sendCommand(state.user, state.settings, 'duel-finish', { duelId: duel.id, winnerUid })
                 .then(() => Promise.all([
                     sendNotification(duel.challengerUid,
                         'Duel sur ' + duel.game + ' : ' + winnerName + ' gagne le pot.', 'info'),
@@ -3941,7 +3920,7 @@ function renderMobileDuels() {
             card.append(yes, no);
         } else if (duel.status === 'pending' && duel.challengerUid === user.uid) {
             const cancel = el('button', 'm-btn m-btn--quiet m-btn--sm', 'Annuler');
-            cancel.addEventListener('click', () => db.ref('lan/economy/duels/' + duel.id).remove()
+            cancel.addEventListener('click', () => LanRuntime.sendCommand(user, state.settings, 'duel-cancel', { duelId: duel.id })
                 .catch(e => showToast('Erreur : ' + e.message, 'error')));
             card.appendChild(cancel);
         } else if (duel.status === 'accepted' && state.isGamemaster) {
@@ -4222,41 +4201,15 @@ function renderGmQueue() {
    écriture échoue, le joueur a été débité d'un article qu'il recevra quand
    même, ce qui se rattrape ; l'inverse donnerait un article gratuit. */
 function resolvePurchase(purchase, status) {
-    const user = state.user;
-    if (!user) return;
-
-    const close = () => db.ref('lan/economy/purchases/' + purchase.id).update({
-        status: status,
-        resolvedBy: user.uid,
-        resolvedByName: user.displayName || 'Maître du jeu',
-        resolvedAt: firebase.database.ServerValue.TIMESTAMP
-    });
-
-    if (status === 'refused') {
-        close().then(() => showToast('Demande refusée.', 'success'))
-            .catch(e => showToast('Erreur : ' + e.message, 'error'));
-        return;
-    }
-
-    writeLedger({
-        uid: purchase.uid,
-        delta: -(Number(purchase.price) || 0),
-        type: 'purchase',
-        reason: purchase.itemName || 'Achat',
-        refId: purchase.id
-    })
-        .then(close)
-        .then(() => showToast('Achat validé !', 'success'))
-        .catch(e => showToast('Erreur : ' + e.message, 'error'));
+    return LanRuntime.sendCommand(state.user, state.settings, 'purchase-resolve', { purchaseId: purchase.id, status })
+        .then(mobileSession.guard(result => {
+            if (LanRuntime.takeCommandFeedback(result)) showToast(status === 'granted' ? 'Achat validé.' : 'Demande refusée.', 'success');
+        }))
+        .catch(mobileSession.guard(error => showToast('Erreur : ' + error.message, 'error')));
 }
 
 function writeLedger(entry) {
-    const user = state.user;
-    return db.ref('lan/economy/ledger').push().set(Object.assign({
-        by: user ? user.uid : null,
-        byName: user ? (user.displayName || 'Maître du jeu') : null,
-        ts: firebase.database.ServerValue.TIMESTAMP
-    }, entry));
+    return LanRuntime.sendCommand(state.user, state.settings, 'adjust', { uid: entry.uid, delta: Number(entry.delta), reason: entry.reason || 'Ajustement du maître du jeu' });
 }
 
 /* ---------- Mes demandes en cours ---------- */
@@ -4285,7 +4238,7 @@ function renderMyPurchases() {
 
         const cancel = el('button', 'm-btn m-btn--quiet m-btn--sm', 'Annuler');
         cancel.addEventListener('click', () => {
-            db.ref('lan/economy/purchases/' + p.id).remove()
+            LanRuntime.sendCommand(state.user, state.settings, 'purchase-cancel', { purchaseId: p.id })
                 .then(() => showToast('Demande annulée.', 'success'))
                 .catch(e => showToast('Erreur : ' + e.message, 'error'));
         });
@@ -4430,66 +4383,17 @@ function affordableCount(itemId, item) {
 function buyItem(itemId, item, quantity, targetUid, targetName) {
     const user = state.user;
     if (!user) return Promise.resolve();
-
-    const count = Math.max(1, Math.floor(Number(quantity) || 1));
-    const price = Number(item.price) || 0;
-    const storable = isInventoryCatalogItem(item);
-    const update = {};
-    const purchaseIds = [];
-
-    for (let i = 0; i < count; i += 1) {
-        const purchaseId = db.ref('lan/economy/purchases').push().key;
-        const entryId = db.ref('lan/economy/ledger').push().key;
-        purchaseIds.push(purchaseId);
-        update['lan/economy/ledger/' + entryId] = {
-            uid: user.uid, delta: -price, type: 'purchase', itemId: itemId,
-            reason: item.name || 'Achat', refId: purchaseId,
-            ts: firebase.database.ServerValue.TIMESTAMP
-        };
-        const receipt = {
-            itemId: itemId,
-            itemName: item.name || 'Article',
-            itemDescription: item.description || '',
-            itemCategory: item.category || 'fun',
-            price: price,
-            uid: user.uid,
-            userName: user.displayName || 'Un joueur',
-            targetUid: targetUid || null,
-            targetName: targetName || null,
-            status: 'granted',
-            ts: firebase.database.ServerValue.TIMESTAMP
-        };
-        if (storable) {
-            receipt.storable = true;
-            receipt.inventoryStatus = 'ready';
-            receipt.inventoryOwnerUid = user.uid;
-        }
-        update['lan/economy/purchases/' + purchaseId] = receipt;
-    }
-
-    if (isPackItem(item)) purchaseIds.forEach(id => sealedQuietly.add(id));
-
-    return db.ref().update(update)
-        .then(() => {
+    const count = Math.max(1, Math.min(50, Math.floor(Number(quantity) || 1)));
+    return LanRuntime.sendCommand(user, state.settings, 'buy', { itemId, quantity: count, expectedPrice: Number(item.price) || 0, targetUid: targetUid || null })
+        .then(mobileSession.guard(result => {
             closeSheet();
-            if (isPackItem(item)) {
-                showToast(count > 1
-                    ? count + ' boosters achetés ! Ils t’attendent dans tes cartes.'
-                    : 'Booster acheté ! Il t’attend dans tes cartes.', 'success');
-            } else if (storable) {
-                showToast((item.name || 'Article') + (count > 1 ? ' ×' + count : '')
-                    + ' ajouté à ton inventaire.', 'success');
-            } else {
-                showToast((item.name || 'Article') + (count > 1 ? ' ×' + count : '')
-                    + ' : c’est à toi !', 'success');
-            }
-            if (targetUid && targetUid !== user.uid) {
-                sendNotification(targetUid,
-                    (user.displayName || 'Quelqu’un') + ' te joue « '
-                    + (item.name || 'un handicap') + ' »', 'info');
-            }
-        })
-        .catch(e => showToast('Erreur : ' + e.message, 'error'));
+            if (!LanRuntime.takeCommandFeedback(result)) return;
+            if (isPackItem(item)) (result.purchaseIds || []).forEach(id => sealedQuietly.add(id));
+            showToast((item.name || 'Article') + (count > 1 ? ' ×' + count : '') + ' acheté.', 'success');
+            if (targetUid && targetUid !== user.uid) sendNotification(targetUid,
+                (user.displayName || 'Un joueur') + ' te joue « ' + (item.name || 'un handicap') + ' »', 'info');
+        }))
+        .catch(mobileSession.guard(error => showToast('Erreur : ' + error.message, 'error')));
 }
 
 function requestPurchase(itemId, item) {
@@ -4517,7 +4421,7 @@ function requestPurchase(itemId, item) {
 
     /* Tout le reste s'achète en quantité. Un seul exemplaire possible ? On ne
        fait pas perdre un écran pour choisir « 1 ». */
-    const max = affordableCount(itemId, item);
+    const max = Math.min(50, affordableCount(itemId, item));
     if (max <= 1) { buyItem(itemId, item, 1, null, null); return; }
 
     openQuantitySheet(itemId, item, max);
@@ -4967,6 +4871,7 @@ function openCardSheet(card) {
 /* ---------- Le bandeau du set ---------- */
 
 function renderCartes() {
+    if (currentScreen !== 'cartes') return;
     const liveView = tcgSnapshot();
     if (!liveView.uid) return;
     /* Redessiner trois cents cartes à chaque mise à jour Firebase mettrait le
@@ -5211,7 +5116,7 @@ function resetPlayerCards() {
     }
 
     const packs = Object.keys(state.tcg.packs || {}).length;
-    const cards = tcgCards(state.tcg).length;
+    const cards = tcgSnapshot().cards.length;
     const trades = Object.keys(state.tcg.trades || {}).length;
     if (!packs && !cards && !trades) {
         showToast('Les collections des joueurs sont déjà vides.', 'success');
@@ -5511,7 +5416,7 @@ $('m-remint-set').addEventListener('click', () => {
     }
 
     const packs = Object.keys(state.tcg.packs || {}).length;
-    const cards = tcgCards(state.tcg).length;
+    const cards = tcgSnapshot().cards.length;
 
     openSheet('Recréer le set ?', (body) => {
         body.appendChild(el('p', 'm-card__meta',
@@ -5618,7 +5523,7 @@ function sealBoughtPacks() {
 
     db.ref('lan/tcg/packs/' + purchase.id).set({
         uid: uid,
-        setId: setId,
+        setId: purchase.setId || setId,
         status: 'sealed',
         sealedAt: firebase.database.ServerValue.TIMESTAMP,
         origin: 'shop',
@@ -6609,10 +6514,7 @@ function sendTrade(toUid, offer, request) {
 }
 
 function resolveTrade(trade, status) {
-    db.ref('lan/tcg/trades/' + trade.id).update({
-        status: status,
-        resolvedAt: firebase.database.ServerValue.TIMESTAMP
-    })
+    LanRuntime.sendCommand(state.user, state.settings, 'trade-resolve', { tradeId: trade.id, status })
         .then(() => showToast(status === 'accepted' ? 'Échange conclu !' : 'C\'est noté.', 'success'))
         .catch(e => showToast('Erreur : ' + e.message, 'error'));
 }
@@ -7358,6 +7260,7 @@ function claimMobileExercise(challenge) {
             }
             db.ref('lan/claims').push().set({
                 challengeId: challenge.id,
+                ...LanRuntime.claimQuote(challenge),
                 title: challenge.title,
                 category: 'intellect',
                 zl: challenge.zl,
@@ -7447,53 +7350,19 @@ function renderClaimsQueue() {
 function resolveClaim(claim, status) {
     const user = state.user;
     if (!user) return;
-
-    const update = {};
-    update['lan/claims/' + claim.id + '/status'] = status;
-    update['lan/claims/' + claim.id + '/resolvedBy'] = user.uid;
-    update['lan/claims/' + claim.id + '/resolvedByName'] = user.displayName || 'Admin';
-    update['lan/claims/' + claim.id + '/resolvedAt'] = firebase.database.ServerValue.TIMESTAMP;
-
-    if (status === 'granted') {
-        const zl = Number(claim.zl) || 0;
-        const xp = Number(claim.xp) || 0;
-        if (zl > 0) {
-            const entryId = db.ref('lan/economy/ledger').push().key;
-            update['lan/economy/ledger/' + entryId] = {
-                uid: claim.uid,
-                delta: zl,
-                type: 'challenge',
-                reason: claim.title || 'Défi relevé',
-                refId: claim.id,
-                by: user.uid,
-                byName: user.displayName || 'Admin',
-                ts: firebase.database.ServerValue.TIMESTAMP
-            };
-        }
-        if (xp > 0) {
-            update['lan/xp/awards/' + claim.uid + '__claim__' + claim.id] = {
-                uid: claim.uid,
-                delta: xp,
-                type: 'challenge',
-                reason: claim.title || 'Défi relevé',
-                refId: claim.id,
-                by: user.uid,
-                ts: firebase.database.ServerValue.TIMESTAMP
-            };
-        }
-    }
-
-    db.ref().update(update)
-        .then(() => {
+    return LanRuntime.resolveClaim(db, claim.id, status, user, firebase.database.ServerValue.TIMESTAMP)
+        .then(mobileSession.guard(result => {
+            if (result.replayed) { showToast('Déjà traité, aucun nouveau paiement.', 'success'); return; }
             if (claim.uid !== user.uid) {
-                sendNotification(claim.uid, status === 'granted'
-                    ? '« ' + (claim.title || 'Défi') + ' » validé ! +' + formatPoints(claim.zl) + ' et ' + (Number(claim.xp) || 0) + ' XP'
-                    : '« ' + (claim.title || 'Défi') + ' » refusé.',
-                    status === 'granted' ? 'success' : 'info');
+                db.ref('lan/notifications/' + claim.uid + '/' + user.uid + '__claim__' + claim.id).set({
+                    message: '« ' + (claim.title || 'Défi') + ' » ' + (status === 'granted' ? 'validé !' : 'refusé.'),
+                    type: status === 'granted' ? 'success' : 'info',
+                    read: false, timestamp: firebase.database.ServerValue.TIMESTAMP, senderId: user.uid
+                }).catch(() => {});
             }
             showToast(status === 'granted' ? 'Validé et payé.' : 'Refusé.', 'success');
-        })
-        .catch(e => showToast('Erreur : ' + e.message, 'error'));
+        }))
+        .catch(mobileSession.guard(error => showToast('Erreur : ' + error.message, 'error')));
 }
 
 /* ---------- Les propositions des joueurs ---------- */
@@ -7590,10 +7459,12 @@ function renderMyClaims() {
 function renderChallengeList() {
     const uid = state.user && state.user.uid;
     const mount = $('m-challenge-list');
-    mount.innerHTML = '';
+    const rows = [];
 
     const list = openChallenges(state.quests);
     if (!list.length) {
+        mount.replaceChildren();
+        mount.__lanRows = new Map();
         if (!state.isGamemaster) {
             mount.appendChild(emptyState('Aucun défi pour le moment. Propose le premier !'));
             return;
@@ -7611,8 +7482,12 @@ function renderChallengeList() {
     challengeCategories().forEach(cat => {
         const items = list.filter(challenge => challengeMatchesCategory(challenge, cat.key));
         if (!items.length) return;
-        mount.appendChild(el('p', 'm-shop__cat', cat.icon + ' ' + cat.label));
-        items.forEach(challenge => mount.appendChild(buildChallengeCard(challenge, uid)));
+        rows.push({ key: 'category:' + cat.key, value: cat, build: () => el('p', 'm-shop__cat', cat.icon + ' ' + cat.label) });
+        items.forEach(challenge => rows.push({
+            key: challenge.id,
+            value: [challenge, uid, state.isGamemaster, claimState(state.quests, challenge, uid), challengeGrantedCount(state.quests, challenge.id)],
+            build: () => buildChallengeCard(challenge, uid)
+        }));
     });
 
     const missing = state.isGamemaster ? missingStarterChallenges(state.quests).length : 0;
@@ -7620,8 +7495,9 @@ function renderChallengeList() {
         const more = el('button', 'm-btn m-btn--quiet m-btn--sm m-btn--full',
             'Ajouter ou actualiser ' + missing + ' défis de la liste de départ');
         more.addEventListener('click', stockStarterChallenges);
-        mount.appendChild(more);
+        rows.push({ key: 'starter', value: missing, build: () => more });
     }
+    LanRuntime.keyedChildren(mount, rows);
 }
 
 function editMobileChallenge(challenge) {
@@ -7794,6 +7670,7 @@ function openClaimSheet(challenge) {
                prix du défi demain, ce qui a été promis reste promis. */
             db.ref('lan/claims').push().set({
                 challengeId: challenge.id,
+                ...LanRuntime.claimQuote(challenge),
                 title: challenge.title || 'Défi',
                 zl: Number(challenge.zl) || 0,
                 xp: Number(challenge.xp) || 0,

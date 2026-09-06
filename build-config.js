@@ -8,7 +8,7 @@ const crypto = require('node:crypto');
 // the project root for Vercel's function builder; it is never a static asset.
 const PUBLIC_ASSETS = Object.freeze([
     'desktop.html', 'm.html', 'style.css', 'desktop-v2.css', 'mobile.css',
-    'core.js', 'newScript.js', 'mobile.js', 'sound.js', 'favicon.png'
+    'core.js', 'runtime.js', 'preparation.js', 'preparation.css', 'newScript.js', 'mobile.js', 'sound.js', 'favicon.png'
 ]);
 const CONFIG_KEYS = Object.freeze({
     apiKey: 'FIREBASE_API_KEY',
