@@ -31,3 +31,6 @@ playwright-report/
 *-debug.log
 
 .dist-build-*/
+
+# Private pre-G2 database export
+/avantg2.json

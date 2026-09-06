@@ -30,11 +30,13 @@ function chunk(arr, size) {
     return out;
 }
 
-import { guard } from './_guard.js';
+import { integrationGuard } from './_guard.js';
+import http from '../server/http.cjs';
+const fetch = http.boundedFetch;
 
 export default async function handler(request, response) {
     // Endpoint public (catalogue Game Pass, sans clé) : contrôle d'origine seul.
-    if (guard(request, response)) return;
+    if (await integrationGuard(request, response, { weight: 40 })) return;
 
     const market = (request.query.market || 'FR').toUpperCase();
     const language = request.query.language || 'fr-fr';
@@ -49,19 +51,20 @@ export default async function handler(request, response) {
         const sigls = await siglsRes.json();
         const ids = (Array.isArray(sigls) ? sigls : [])
             .map(entry => entry && entry.id)
-            .filter(Boolean);
+            .filter(id=>typeof id==='string' && /^[A-Za-z0-9]{1,30}$/.test(id)).slice(0,500);
 
         if (ids.length === 0) {
             return response.status(200).json({ games: [], count: 0 });
         }
 
-        const games = [];
+        const games = []; const deadline=Date.now()+20000; let partial=false;
         // Séquentiel par lots : Microsoft limite les requêtes parallèles agressives
         for (const batch of chunk(ids, BATCH_SIZE)) {
+            if(Date.now()>deadline){partial=true;break;}
             const url = `https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=${batch.join(',')}`
                 + `&market=${encodeURIComponent(market)}&languages=${encodeURIComponent(language)}&MS-CV=DGU1mcuYo0WMMp+F.1`;
             const res = await fetch(url);
-            if (!res.ok) continue;
+            if (!res.ok) {partial=true;continue;}
 
             const data = await res.json();
             (data.Products || []).forEach(p => {
@@ -72,10 +75,10 @@ export default async function handler(request, response) {
         }
 
         response.setHeader('Cache-Control', CACHE_HEADER);
-        return response.status(200).json({ games, count: games.length });
+        return response.status(200).json({ games, count: games.length, partial });
 
     } catch (error) {
-        console.error('Erreur interne du serveur:', error);
+        console.error('Integration request failed');
         return response.status(500).json({ error: 'Erreur interne du serveur' });
     }
 }

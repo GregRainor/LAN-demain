@@ -1,5 +1,6 @@
 # Optional dependency installers are deliberately disabled for the local emulator suite.
 allowBuilds:
+  esbuild: false
   protobufjs: false
   re2: false
 

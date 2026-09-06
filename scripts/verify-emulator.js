@@ -48,7 +48,7 @@ const reportRoot = path.resolve(__dirname, '..', '.local', 'g0');
     // Record the current exposure without enshrining it as a desired contract:
     // SEC-01 will later make this a strict denial assertion.
     const outsiderRead = await databaseRequest('lan/settings', { token: outsider.token });
-    assert([200, 401].includes(outsiderRead.status));
+    assert.equal(outsiderRead.status, 401);
     const rulesPath = path.resolve(__dirname, '..', 'database.rules.json');
     const report = {
         kind: 'synthetic-emulator-only', createdAt: new Date().toISOString(),

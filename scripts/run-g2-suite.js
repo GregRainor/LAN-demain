@@ -1,0 +1,2 @@
+'use strict';
+const {spawnSync}=require('node:child_process'),path=require('node:path');for(const name of ['verify-access.js','verify-api-budget.js','verify-privacy.js','verify-installation.js','run-g2-account-tests.js','run-g2-content-tests.js','run-g2-integration-tests.js','run-g2-pseudo-tests.js','run-g2-tests.js']){console.log('G2: '+name);const result=spawnSync(process.execPath,[path.join(__dirname,name)],{stdio:'inherit',windowsHide:true,env:process.env});if(result.status!==0){process.exitCode=result.status||1;break;}}

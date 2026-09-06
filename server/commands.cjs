@@ -1,9 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
 const { economyBalance, availablePoints, itemStockLeft, isInventoryCatalogItem, tcgReplay, tradeStillValid, tcgTrades } = require('../core.js');
-class CommandError extends Error {
-    constructor(code, message, status = 409) { super(message); this.code = code; this.status = status; }
-}
+const { CommandError } = require('./errors.cjs');
 const fail = (code, message, status) => { throw new CommandError(code, message, status); };
 const id = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const integer = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
@@ -29,12 +27,13 @@ function checkShape(command) {
 async function executeCommand(store, actor, command, { now = () => Date.now(), adminUid = '' } = {}) {
     checkShape(command);
     if (!id(actor?.uid)) fail('AUTH', 'Connexion requise.', 401);
+    await require('./access.cjs').requireMember(store, actor);
     if (['close','reopen','new-lan','set-phase'].includes(command.kind)) return require('./lifecycle.cjs').executeLifecycle(store, actor, command, {now,adminUid});
     const p = command.payload, op = actor.uid + '__' + command.operationId;
     const fingerprint = digest({ kind: command.kind, lanId: command.lanId, payload: p });
     const domain = command.kind.startsWith('trade-') ? 'tcg' : 'economy';
-    const [settings, roles, users] = await Promise.all(['settings','roles','users'].map(path => store.get('lan/' + path)));
-    const gm = ['admin','gamemaster'].includes(roles?.[actor.uid]) || actor.uid === adminUid;
+    const [settings, roles, users] = await Promise.all(['settings','roles','users'].map(path => store.get(path === 'roles' ? 'lan/access/members' : 'lan/' + path)));
+    const gm = ['admin','gamemaster'].includes(roles?.[actor.uid]);
     if (String(settings?.lanId || settings?.voteRoundId || 'legacy-current') !== command.lanId) fail('ROUND_CHANGED', 'Cette commande appartient à une autre LAN.');
     if ((domain !== 'tcg' && (!settings?.isLanActive || settings.lanFinished)) || settings.lanClosing || settings.newLanOperation || settings.reopenOperation) fail('CLOSED', 'La LAN ne prend plus de nouvelles commandes.');
     const purchaseSet = command.kind === 'buy' ? await store.get('lan/tcg/currentSet') : null;

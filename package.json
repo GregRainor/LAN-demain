@@ -13,10 +13,17 @@
     "test:private-restore": "node scripts/run-emulators.js restore",
     "test:g0": "node scripts/run-g0.js",
     "test:runtime": "node --test scripts/verify-runtime.js",
-    "test:g1": "node --test scripts/verify-runtime.js && node scripts/run-emulators.js g1full"
+    "test:g1": "node --test scripts/verify-runtime.js && node scripts/run-emulators.js g1full",
+    "test:g2": "node --test scripts/verify-features.js scripts/verify-access-migration.js scripts/verify-time.js && node scripts/run-emulators.js g2full",
+    "test:distribution": "node scripts/verify-distribution.js",
+    "package:source": "node scripts/package-source.js",
+    "audit:publication": "node scripts/audit-publication.js --history"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",
+    "acorn": "8.18.0",
+    "esbuild": "0.28.2",
+    "eslint-scope": "9.1.2",
     "firebase-tools": "15.29.0"
   },
   "engines": {

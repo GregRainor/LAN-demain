@@ -12,16 +12,21 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascri
 
 // Local test server: explicit artifact paths only, no source-root fallback.
 // Vercel remains the production router/function builder.
-async function startTestServer({ apiMode = 'fixture', emulator = false } = {}) {
-    const built = build({ root, env: fixtureEnv });
+async function startTestServer({ apiMode = 'fixture', emulator = false, previewAccount = null } = {}) {
+    if (previewAccount && (!emulator || apiMode !== 'fixture' || !/^[a-z0-9-]+@example\.test$/.test(previewAccount.email))) throw new Error('Preview requires an isolated emulator fixture account.');
+    const built = build({ root, env: {...fixtureEnv,LAN_BUILD_DEBUG:process.env.LAN_BUILD_DEBUG} });
     const output = path.join(root, 'dist');
     const manifest = JSON.parse(fs.readFileSync(path.join(output, 'build-manifest.json'), 'utf8'));
     const allowed = new Set([...manifest.files.map(row => '/' + row.path), '/build-manifest.json']);
     const vercel = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8'));
-    let commandHandler;
+    let commandHandler,accessHandler,privacyHandler;
     if (emulator) {
         const { createCommandHandler } = await import(pathToFileURL(path.join(root, 'api/commands.js')).href);
         const { emulatorConfig } = require('../../server/firebase-rest.cjs');
+        const {createAccessHandler} = await import(pathToFileURL(path.join(root, 'api/access.js')).href);
+        const {createPrivacyHandler} = await import(pathToFileURL(path.join(root, 'api/privacy.js')).href);
+        privacyHandler=createPrivacyHandler({configFactory:()=>emulatorConfig({...process.env,LAN_COMMANDS_TEST:'1'}),originGuard:()=>false});
+        accessHandler=createAccessHandler({configFactory:()=>emulatorConfig({...process.env,LAN_COMMANDS_TEST:'1'}),originGuard:()=>false});
         commandHandler = createCommandHandler({ configFactory: () => emulatorConfig({ ...process.env, LAN_COMMANDS_TEST: '1' }),
             originGuard(req, res) {
                 const origin = req.headers.origin || req.headers.referer;
@@ -42,13 +47,13 @@ async function startTestServer({ apiMode = 'fixture', emulator = false } = {}) {
                 res.setHeader(header.key, value);
             }
             res.setHeader('Cache-Control', 'no-store');
-            if (emulator && requestUrl.pathname === '/api/commands') {
+            if (emulator && ['/api/commands','/api/access','/api/privacy'].includes(requestUrl.pathname)) {
                 res.status = code => { res.statusCode = code; return res; };
                 res.json = value => { res.setHeader('Content-Type', MIME['.json']); res.end(JSON.stringify(value)); return res; };
                 const chunks = []; let length = 0;
                 for await (const chunk of req) { length += chunk.length; if (length > 8192) { res.status(413).json({error:'Body too large'}); return; } chunks.push(chunk); }
                 req.body = Buffer.concat(chunks).toString();
-                await commandHandler(req,res); return;
+                await (requestUrl.pathname === '/api/access' ? accessHandler : requestUrl.pathname === '/api/privacy' ? privacyHandler : commandHandler)(req,res); return;
             }
             if (req.method !== 'GET' && req.method !== 'HEAD') {
                 res.writeHead(405); res.end('Method not allowed'); return;
@@ -81,7 +86,7 @@ async function startTestServer({ apiMode = 'fixture', emulator = false } = {}) {
             const filename = path.join(output, resource.slice(1));
             let bytes = fs.readFileSync(filename);
             if (emulator && resource === '/config.js') {
-                bytes = Buffer.concat([bytes, Buffer.from('\n' + emulatorBootstrap())]);
+                bytes = Buffer.concat([bytes, Buffer.from('\n' + emulatorBootstrap(previewAccount))]);
             }
             res.writeHead(200, { 'Content-Type': MIME[path.extname(resource)] || 'application/octet-stream' });
             res.end(req.method === 'HEAD' ? undefined : bytes);
@@ -99,10 +104,10 @@ async function startTestServer({ apiMode = 'fixture', emulator = false } = {}) {
     };
 }
 
-function emulatorBootstrap() {
+function emulatorBootstrap(previewAccount = null) {
     // This code is served only by this loopback harness. It is not a source
     // asset, is absent from dist, and cannot select a real Firebase endpoint.
-    return '(' + function () {
+    return '(' + function (preview) {
         const initialize = firebase.initializeApp;
         firebase.initializeApp = function (...args) {
             const app = initialize.apply(firebase, args);
@@ -142,9 +147,11 @@ function emulatorBootstrap() {
                 };
             };
             window.__g0Subscriptions = () => records.map(({ path, event }) => ({ path, event }));
+            if(preview) queueMicrotask(()=>app.auth().signInWithEmailAndPassword(preview.email,preview.password).catch(()=>{}));
             return app;
         };
-    }.toString() + ')();\n';
+        if(preview) document.addEventListener('DOMContentLoaded',()=>{document.title='G2 LOCAL · données fictives';const label=document.createElement('button');label.textContent='Aperçu local · données fictives ×';label.title='Fermer ce repère';Object.assign(label.style,{position:'fixed',right:'8px',bottom:'96px',zIndex:'9999',padding:'8px 12px',border:'1px solid #b99a43',borderRadius:'18px',background:'#151711',color:'#eed892',font:'12px system-ui'});label.onclick=()=>label.remove();document.body.appendChild(label);});
+    }.toString() + ')(' + JSON.stringify(previewAccount ? {email:previewAccount.email,password:previewAccount.password} : null) + ');\n';
 }
 
 module.exports = { startTestServer };

@@ -7,12 +7,13 @@ document.cookie = 'lan_vue=; path=/; max-age=0; samesite=lax';
 
 function animateCounter(element, target) {
     if (element.animationFrameId) cancelAnimationFrame(element.animationFrameId);
+    if (LanUI.reduced()) { element.textContent = target; return; }
     const startValue = parseInt(element.textContent) || 0;
     if (startValue === target) {
         element.textContent = target;
         return;
     }
-    const duration = 1000;
+    const duration = LanUI.duration(350);
     let startTime = null;
     function animationStep(timestamp) {
         if (!startTime) startTime = timestamp;
@@ -25,22 +26,7 @@ function animateCounter(element, target) {
 }
 
 function showToast(message, type = 'success') {
-    const container = document.getElementById('toast-container');
-    if (!container) return;
-    const toast = document.createElement('div');
-    toast.className = `toast ${type}`;
-    toast.textContent = message;
-
-    container.appendChild(toast);
-
-    setTimeout(() => {
-        toast.classList.add('show');
-    }, 10);
-
-    setTimeout(() => {
-        toast.classList.remove('show');
-        toast.addEventListener('transitionend', () => toast.remove());
-    }, 4000);
+    LanUI.toast(document.getElementById('toast-container'), message, type, false);
 }
 
 /* Firebase accepte un second callback sur .on(), appelé quand la lecture
@@ -140,6 +126,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let globalQuests = { challenges: {}, claims: {}, suggestions: {} };
     /* Les soirées passées, pour compter les LAN de chacun. */
     let globalHistory = {};
+    const desktopHistory = LanHistory.create({db,session:desktopSession});
     let globalUsers = {};
     let globalRoles = {};
     // Fiches durables (nom + avatar). /status disparaît à la déconnexion : sans
@@ -149,6 +136,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let openProfileName = '';
     let profileDraft = null;
     // Notre entrée dans /status : une par session, pas une par joueur.
+    let myPresence = null;
     let myConnectionRef = null;
     let myConnectionKey = null;
     let firebaseConnected = false;
@@ -200,7 +188,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let desktopScrollProgressFrame = 0;
 
     function desktopMotionIsReduced() {
-        return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        return LanUI.reduced();
     }
 
     function desktopRevealItems(scope) {
@@ -405,6 +393,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const wallet = document.getElementById('desktop-wallet-value');
+        if (wallet) wallet.disabled = desktopPhase() !== 'active' && !window.currentUserIsAdmin;
         if (wallet) {
             wallet.textContent = formatPoints(economyBalance(globalEconomy, user.uid));
             wallet.style.display = phase === 'idle' ? 'none' : 'block';
@@ -451,7 +440,31 @@ document.addEventListener('DOMContentLoaded', () => {
         if (adminBadge) adminBadge.textContent = waiting ? String(waiting) : '';
 
         renderDesktopIdle();
+        renderDesktopPhaseAction();
         syncDesktopNavigation();
+    }
+
+
+    function renderDesktopPhaseAction() {
+        const phase=desktopPhase(), schedule=describeLanSchedule(globalSettings,new Date());
+        const headers=[['idle','#view-no-lan .desktop-phase__intro'],['voting','#view-voting-open .desktop-vote-intro__copy'],['locked','#view-waiting-closed .desktop-phase__intro']];
+        for(const [key,selector] of headers) {
+            const head=document.querySelector(selector); if(!head)continue;
+            let context=head.querySelector('.lan-now-context'), action=head.querySelector('.lan-now-action');
+            if(!context){context=document.createElement('p');context.className='lan-now-context';head.appendChild(context);}
+            if(!action){action=document.createElement('button');action.type='button';action.className='lan-now-action';head.appendChild(action);
+                action.addEventListener('click',()=>{
+                    if(key==='voting'){
+                        document.querySelector('.desktop-nav__item[data-desktop-destination="games"]')?.click();
+                        const form=document.getElementById('vote-form');form?.scrollIntoView({block:'start',behavior:LanUI.reduced()?'instant':'smooth'});form?.querySelector('input:not([disabled])')?.focus({preventScroll:true});
+                    }else document.getElementById('desktop-preparation')?.click();
+                });
+            }
+            action.textContent=key==='voting'?'Reprendre mon vote':'Préparer ma LAN';
+            const details=schedule?[schedule.when,schedule.time,schedule.place].filter(Boolean).join(' · '):'Date à annoncer';
+            context.textContent=details+(key==='voting'?' · Ton bulletin reste modifiable.':' · Jeux, matériel et préparatifs.');
+            if(key==='idle')head.querySelector('h2').textContent=schedule?'Le prochain rendez-vous est posé.':'La prochaine soirée se prépare.';
+        }
     }
 
     /* Deux portes du rail ouvrent sur plusieurs pièces. Les groupes sont
@@ -553,7 +566,7 @@ document.addEventListener('DOMContentLoaded', () => {
             item.addEventListener('click', () => activateDesktopSubview(item.dataset.desktopTarget));
         });
 
-        document.querySelectorAll('.desktop-nav__item, .desktop-brand').forEach(item => {
+        document.querySelectorAll('.desktop-nav__item, .desktop-brand, .desktop-wallet').forEach(item => {
             item.addEventListener('click', () => {
                 if (item.disabled || item.classList.contains('is-locked')) return;
                 const destination = item.dataset.desktopDestination;
@@ -637,11 +650,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const button = document.getElementById('desktop-announce-submit');
             if (button) button.disabled = true;
             try {
-                await db.ref('lan/settings').update({
-                    lanDate: date,
-                    lanStartTime: time,
-                    lanPlace: place
-                });
+                await db.ref('lan/settings').update(LanTime.schedulePatch({lanDate:date,lanEndDate:globalSettings.lanEndDate>=date?globalSettings.lanEndDate:date,lanStartTime:time,lanPlace:place,lanTimeZone:globalSettings.lanTimeZone}));
                 await LanRuntime.sendCommand(auth.currentUser, globalSettings, 'set-phase', { phase: 'votes' });
                 showToast('La prochaine LAN est annoncée, les votes sont ouverts.', 'success');
             } catch (error) {
@@ -687,6 +696,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let desktopAuthGeneration = 0;
     async function handleDesktopAuth(user, { resume = false } = {}) {
         const generation = ++desktopAuthGeneration;
+        LanAccess.reset();
         resume = !!(resume && user && desktopUserId === user.uid);
         desktopUserId = user ? user.uid : null;
         if (user) {
@@ -695,7 +705,10 @@ document.addEventListener('DOMContentLoaded', () => {
             catch (error) { showToast('Connexion impossible : ' + error.message, 'error'); return; }
             if (generation !== desktopAuthGeneration || auth.currentUser?.uid !== user.uid) return;
             db.goOnline();
+            if (!await LanAccess.ensure(user,db) || generation !== desktopAuthGeneration || auth.currentUser?.uid !== user.uid) return;
             desktopSession.start();
+            LanAccess.attach(desktopSession,db,user);
+            desktopSession.defer(() => { desktopBooster.close(false); LanUI.reset(); LanApi.reset(); LanFeatures.reset(); });
             LanPreparation.attach({button:document.getElementById('desktop-preparation'),session:desktopSession,db,getContext:()=>({user:auth.currentUser,settings:globalSettings,votes:globalVotes,profiles:globalProfiles,isAdmin:window.currentUserIsAdmin}),toast:showToast});
             firebaseConnected = false;
             appInitialized = false;
@@ -820,7 +833,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const now = Date.now();
             Object.entries(data).forEach(([name, entry]) => {
                 if (entry && entry.url && (now - entry.ts) < IMAGE_TTL_MS) {
-                    imageCache.set(name, entry.url);
+                    imageCache.set(name, safeMediaUrl(entry.url,DEFAULT_GAME_ICON));
                 }
             });
         } catch (error) {
@@ -903,9 +916,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function resolveGameImage(gameName, normalizedName) {
         try {
-            const response = await fetch(`/api/get-game-image?name=${encodeURIComponent(normalizedName)}&v=${IMAGE_API_VERSION}`);
+            const response = await LanApi.fetch(`/api/get-game-image?name=${encodeURIComponent(normalizedName)}&v=${IMAGE_API_VERSION}`);
             if (response.ok) {
                 const data = await response.json();
+                data.imageUrl=safeMediaUrl(data.imageUrl);
                 if (data.imageUrl && data.imageUrl !== DEFAULT_GAME_ICON && await imageLoads(data.imageUrl)) {
                     imageCache.set(normalizedName, data.imageUrl);
                     persistImageStore();
@@ -919,7 +933,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // Absent de Steam : on tente l'illustration Wikipédia avant l'icône générique
         try {
             const wiki = await getWikiInfo(gameName);
-            if (wiki && wiki.image && await imageLoads(wiki.image)) {
+            if (wiki && (wiki.image=safeMediaUrl(wiki.image)) && await imageLoads(wiki.image)) {
                 imageCache.set(normalizedName, wiki.image);
                 persistImageStore();
                 return wiki.image;
@@ -1015,27 +1029,13 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function writeMyPresence() {
-        const user = auth.currentUser;
-        if (!user || !myConnectionRef) return;
-        myConnectionRef.set({ name: user.displayName, avatar: user.photoURL, device: 'bureau' });
-        myConnectionRef.onDisconnect().remove();
-    }
+    function writeMyPresence(){ return myPresence?.write(); }
 
     // Un onglet resté sur une version antérieure efface /status/{uid} en entier
     // quand il se ferme, emportant les sessions des autres appareils du même
     // joueur. Plutôt que de disparaître de la bande alors qu'on est toujours
     // là, on se réinscrit dès qu'on constate l'effacement.
-    function reassertPresence() {
-        const user = auth.currentUser;
-        if (!user || !firebaseConnected || !myConnectionRef) return;
-        const node = globalUsers[user.uid];
-        if (node && node[myConnectionKey]) return;
-        // Forme à plat écrite par un ancien client : elle nous décrit déjà, la
-        // réécrire mélangerait les deux formes pour rien.
-        if (node && typeof node.name === 'string') return;
-        writeMyPresence();
-    }
+    function reassertPresence(){ return myPresence?.reassert(globalUsers,firebaseConnected); }
 
     function renderActiveUsers() {
         const sidebar = document.getElementById('active-users-sidebar');
@@ -1761,20 +1761,21 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     const desktopRenderer = LanRuntime.createRenderer();
-    const desktopRenderMounts = {
-        renderDefis: ['lan-defis'], renderCollection: ['lan-tcg'], renderBoutique: ['lan-boutique'],
-        renderGroupLibrary: ['lan-library'], renderWaitingClosed: ['view-waiting-closed'],
-        renderBoard: ['lan-dashboard'], renderFoodRuns: ['lan-food'],
-        renderPolls: ['lan-polls', 'polls-voting-mount', 'dashboard-polls-panel']
-    };
+    const desktopRenderMounts = new Map([
+        [renderDefis, ['lan-defis']], [renderCollection, ['lan-tcg']], [renderBoutique, ['lan-boutique']],
+        [renderGroupLibrary, ['lan-library']], [renderWaitingClosed, ['view-waiting-closed']],
+        [renderBoard, ['lan-dashboard']], [renderFoodRuns, ['lan-food']],
+        [renderPolls, ['lan-polls', 'polls-voting-mount', 'dashboard-polls-panel']]
+    ]);
     function queueDesktopRender(render, ...args) {
-        const name = render.name, mounts = desktopRenderMounts[name];
+        const name = render.name, mounts = desktopRenderMounts.get(render);
         desktopRenderer.add(name, [name], () => render(...args), () => !!auth.currentUser
             && (!mounts || mounts.some(id => { const node = document.getElementById(id); return node && node.offsetParent !== null; })));
         desktopRenderer.invalidate(name);
     }
 
     function initializeApp(user) {
+        desktopSession.defer(()=>{generatedArtWatched.clear();for(const key of Object.keys(generatedArt))delete generatedArt[key];for(const key of Object.keys(generatedArtNames))delete generatedArtNames[key];});
         desktopSession.defer(() => desktopRenderer.stop());
         tcgViewCache = null;
         achievementProfilesReady = false;
@@ -1788,7 +1789,7 @@ document.addEventListener('DOMContentLoaded', () => {
         window.currentUserIsMixologist = false;
 
         // Listen for user roles
-        watchValue(db.ref('lan/roles'), snapshot => {
+        watchValue(db.ref('lan/access/members'), snapshot => {
             const roles = snapshot.val() || {};
             globalRoles = roles;
             const myRole = roles[user.uid];
@@ -1823,12 +1824,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Une clé par session ouverte : le même compte tourne souvent sur le PC
         // et sur le téléphone, et fermer l'un ne doit pas déclarer l'autre parti.
-        myConnectionRef = db.ref('/status/' + user.uid).push();
-        myConnectionKey = myConnectionRef.key;
-        const connection = myConnectionRef;
-        desktopSession.defer(() => {
-            connection.remove().then(() => connection.onDisconnect().cancel()).catch(() => {});
-        });
+        myPresence = LanPresence.create({db,session:desktopSession,user,device:"bureau"});
+        myConnectionRef = myPresence.ref; myConnectionKey = myPresence.key;
         const connectedRef = db.ref('.info/connected');
 
         watchValue(connectedRef, (snap) => {
@@ -1963,8 +1960,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         /* L'historique sert à compter les LAN de chacun : « Habitué », c'est
            trois soirées, et une soirée est une entrée d'historique. */
-        watchValue(db.ref('lan/history'), (snapshot) => {
-            globalHistory = snapshot.val() || {};
+        desktopHistory.start(value => {
+            globalHistory = value;
             queueDesktopRender(renderCollection);
             queueDesktopRender(renderDesktopShell);
             queueDesktopRender(refreshRecapIfVisible);
@@ -2410,7 +2407,7 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             // fuzzy=1 : « Vérifier » sert justement à retrouver le nom officiel
             // à partir d'une abréviation, une correspondance exacte serait inutile
-            const response = await fetch(`/api/get-game-image?name=${encodeURIComponent(searchTerm)}&fuzzy=1`);
+            const response = await LanApi.fetch(`/api/get-game-image?name=${encodeURIComponent(searchTerm)}&fuzzy=1`);
             if (response.ok) {
                 const data = await response.json();
                 inputField.value = data.name;
@@ -3862,7 +3859,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return card;
     }
 
-    function recapSnapshot() { return readLanArchive(globalHistory[globalSettings.snapshotKey]).snapshot; }
+    function recapSnapshot() { const entry=globalHistory[globalSettings.snapshotKey]; if(entry?._summary)desktopHistory.load(globalSettings.snapshotKey,{notify:true,pin:true}).catch(()=>{}); return readLanArchive(entry).snapshot; }
     function recapName(uid) { return recapSnapshot()?.participants?.[uid]?.name || playerLabel(uid); }
     function recapWinnerNames(uids) {
         const names = (uids || []).map(playerLabel);
@@ -4122,7 +4119,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const promise = (async () => {
             try {
-                const res = await fetch(`/api/game-details?name=${encodeURIComponent(key)}`);
+                const res = await LanApi.fetch(`/api/game-details?name=${encodeURIComponent(key)}`);
                 if (!res.ok) return null;
                 return await res.json();
             } catch (error) {
@@ -4165,7 +4162,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const promise = (async () => {
             try {
-                const res = await fetch(`/api/game-wiki?name=${encodeURIComponent(gameName)}`);
+                const res = await LanApi.fetch(`/api/game-wiki?name=${encodeURIComponent(gameName)}`);
                 if (!res.ok) return null;
                 return await res.json();
             } catch (error) {
@@ -4182,7 +4179,7 @@ document.addEventListener('DOMContentLoaded', () => {
     async function getDeals({ appId, title }) {
         try {
             const query = appId ? `appid=${encodeURIComponent(appId)}` : `title=${encodeURIComponent(title)}`;
-            const res = await fetch(`/api/game-deals?${query}`);
+            const res = await LanApi.fetch(`/api/game-deals?${query}`);
             if (!res.ok) return null;
             return await res.json();
         } catch (error) {
@@ -4301,14 +4298,14 @@ document.addEventListener('DOMContentLoaded', () => {
         accept.textContent = confirmLabel || (danger ? 'Supprimer' : 'Confirmer');
 
         modal.style.display = 'flex';
-        accept.focus();
+        modal.__lanRelease = LanUI.dialog(modal,{close:()=>closeConfirm(false),initialFocus:danger?document.getElementById('confirm-cancel'):accept});
 
         return new Promise(resolve => { confirmResolver = resolve; });
     }
 
     function closeConfirm(result) {
         const modal = document.getElementById('confirm-modal');
-        if (modal) modal.style.display = 'none';
+        if (modal) { modal.style.display = 'none'; modal.__lanRelease?.(); modal.__lanRelease=null; }
         if (confirmResolver) {
             confirmResolver(result);
             confirmResolver = null;
@@ -4324,7 +4321,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const modal = document.getElementById('confirm-modal');
         if (!modal || modal.style.display !== 'flex') return;
         if (e.key === 'Escape') closeConfirm(false);
-        if (e.key === 'Enter') closeConfirm(true);
+        if (e.key === 'Enter' && e.target?.tagName !== 'BUTTON') closeConfirm(true);
     });
 
     // --- CORRECTION DU NOM D'UN JEU (admin) --------------------------------
@@ -4466,7 +4463,7 @@ document.addEventListener('DOMContentLoaded', () => {
         media.innerHTML = '';
         if (wiki.image) {
             const img = document.createElement('img');
-            img.src = wiki.image;
+            img.src = safeMediaUrl(wiki.image,DEFAULT_GAME_ICON);
             img.alt = '';
             media.appendChild(img);
         }
@@ -4580,7 +4577,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const media = document.getElementById('game-details-media');
         media.innerHTML = '';
         const trailer = details.trailer;
-        const still = (trailer && trailer.thumbnail) || details.headerImage;
+        const still = safeMediaUrl((trailer && trailer.thumbnail) || details.headerImage);
 
         const showStill = () => {
             media.innerHTML = '';
@@ -4594,16 +4591,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const nativeHls = document.createElement('video')
             .canPlayType('application/vnd.apple.mpegurl') === 'probably';
 
-        if (trailer && trailer.hls) {
+        if (trailer && safeMediaUrl(trailer.hls)) {
             const video = document.createElement('video');
             video.controls = true;
             video.preload = 'metadata';
-            if (trailer.thumbnail) video.poster = trailer.thumbnail;
+            if (trailer.thumbnail) video.poster = safeMediaUrl(trailer.thumbnail);
             video.addEventListener('error', showStill);
             media.appendChild(video);
 
             if (nativeHls) {
-                video.src = trailer.hls;
+                video.src = safeMediaUrl(trailer.hls);
             } else {
                 // Chrome et Firefox ne lisent pas le HLS nativement : hls.js
                 // rattache le flux au <video>. En cas d'échec, on retombe sur l'image.
@@ -4633,7 +4630,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         }
                     });
 
-                    hls.loadSource(trailer.hls);
+                    hls.loadSource(safeMediaUrl(trailer.hls));
                     hls.attachMedia(video);
                     // libère le flux quand on ferme la fiche
                     currentHls = hls;
@@ -4666,7 +4663,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // publique sans clé : on ouvre donc leur recherche sur le nom du jeu.
         const storeQuery = encodeURIComponent(details.name || gameName);
         const steamLink = document.getElementById('game-details-link');
-        steamLink.href = details.steamUrl || '#';
+        steamLink.href = safeHttpUrl(details.steamUrl);
         // renderWikiCard réutilise ce bouton pour Wikipédia : on remet le libellé
         steamLink.textContent = 'Steam';
         document.getElementById('game-details-ig').href =
@@ -4721,7 +4718,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const key = libraryGameKey(g);
             libraryTagsByGame.set(key, null); // marque comme demandé
             try {
-                const res = await fetch(`/api/game-details?appid=${encodeURIComponent(g.appId)}`);
+                const res = await LanApi.fetch(`/api/game-details?appid=${encodeURIComponent(g.appId)}`);
                 if (!res.ok) return;
                 const details = await res.json();
                 const tags = [...(details.genres || []), ...(details.categories || [])];
@@ -4956,7 +4953,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             try {
-                const res = await fetch(`/api/get-game-image?name=${encodeURIComponent(raw)}&fuzzy=1`);
+                const res = await LanApi.fetch(`/api/get-game-image?name=${encodeURIComponent(raw)}&fuzzy=1`);
                 if (!res.ok) return;
                 const data = await res.json();
                 if (!data.name || data.name === raw) return;
@@ -5203,6 +5200,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function renderLibraryPanel(mount) {
+        LanUI.libraries(mount);
         const container = mount.querySelector('.js-library-list');
         const summary = mount.querySelector('.js-library-summary');
         const filterBar = mount.querySelector('.js-library-filter');
@@ -5236,6 +5234,8 @@ document.addEventListener('DOMContentLoaded', () => {
             summary.textContent = playerCount === 1
                 ? `1 bibliothèque : ${names[0]} (${all.length} jeux). Ajoutez-en une autre pour comparer.`
                 : `${playerCount} bibliothèques : ${shared.length} jeux en commun sur ${all.length}.`;
+            const stamp=Math.max(0,...Object.values(groupLibraries).map(lib=>Number(lib?.updatedAt)||0));
+            summary.textContent += stamp ? ' Dernière synchronisation : '+formatAge(stamp)+'.' : ' Synchronisation à faire.';
         }
 
         // Onglets : en commun, tous, puis un par personne
@@ -5317,15 +5317,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function formatAge(timestamp) {
-        if (!timestamp) return 'date inconnue';
-        const days = Math.floor((Date.now() - timestamp) / 86400000);
-        if (days <= 0) return "aujourd'hui";
-        if (days === 1) return 'hier';
-        if (days < 30) return `il y a ${days} jours`;
-        const months = Math.floor(days / 30);
-        return months === 1 ? 'il y a 1 mois' : `il y a ${months} mois`;
-    }
+    function formatAge(timestamp){ return LanLocale.relative(timestamp,"day"); }
 
     // Liste des bibliothèques ajoutées, avec retrait (utile en cas d'erreur)
     function renderLinkedLibrariesAdmin(libraries, mount) {
@@ -5380,10 +5372,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 refresh.dataset.steamRefresh = lib.id;
                 refresh.addEventListener('click', async () => {
                     const current = desktopSession.guard(() => true);
-                    refresh.disabled = true; refresh.textContent = 'Actualisation…';
-                    try { const changed = await steamRefresh.refresh(lib.id, { force: true }); if (current()) showToast(changed ? 'Bibliothèque actualisée.' : 'Bibliothèque déjà à jour ou retirée.', 'success'); }
-                    catch (error) { if (current()) showToast(error.message, 'error'); }
-                    finally { refresh.disabled = false; refresh.textContent = 'Actualiser'; }
+                    const finish = LanUI.pending(refresh, 'Actualisation…');
+                    const feedback = LanUI.localStatus(box.parentElement, lib.id);
+                    LanUI.feedback(feedback, 'Actualisation de '+lib.name+'…', 'pending');
+                    try { const changed = await steamRefresh.refresh(lib.id, { force: true }); if (current()) LanUI.feedback(feedback, changed ? 'Bibliothèque actualisée.' : 'Bibliothèque déjà à jour ou retirée.', 'success'); }
+                    catch (error) { if (current()) LanUI.feedback(feedback, error.message, 'error'); }
+                    finally { finish(); }
                 });
                 row.appendChild(refresh);
             }
@@ -5443,7 +5437,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const sessionIsCurrent = desktopSession.guard(() => true);
 
         try {
-            const res = await fetch(`/api/steam-library?profile=${encodeURIComponent(profile)}&refresh=1`);
+            const res = await LanApi.fetch(`/api/steam-library?profile=${encodeURIComponent(profile)}&refresh=1`);
             const data = await res.json();
             if (!sessionIsCurrent()) return;
 
@@ -5841,8 +5835,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // maintenant » ; le programme le dit déjà.
     function currentAgendaEvent(now) {
         const agenda = buildAgenda(window._latestEventsData || {}, globalSettings.lanDate || '');
-        const today = currentDayKey(now);
-        const minutes = nowNightMinutes(now);
+        const today = currentDayKey(now,globalSettings.lanTimeZone);
+        const minutes = nowNightMinutes(now,globalSettings.lanTimeZone);
         let running = null;
         agenda.forEach(day => {
             if (day.dayKey !== today) return;
@@ -5861,14 +5855,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const now = new Date();
         const running = currentAgendaEvent(now);
-        const next = nextEventInAgenda(buildAgenda(window._latestEventsData || {}, globalSettings.lanDate || ''), now);
+        const next = nextEventInAgenda(buildAgenda(window._latestEventsData || {}, globalSettings.lanDate || ''), now, globalSettings.lanTimeZone);
 
         if (running) {
             title.textContent = running.game || running.title;
             const parts = [];
             if (running.game && running.title !== running.game) parts.push(running.title);
-            if (running.time) parts.push('depuis ' + running.time);
-            if (running.creatorName) parts.push('lancé par ' + running.creatorName);
+            if (running.time) parts.push('prévu à ' + running.time);
+            if (running.creatorName) parts.push('proposé par ' + running.creatorName);
             meta.textContent = parts.join(' · ');
             return;
         }
@@ -6263,7 +6257,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const now = new Date();
         const currentMinutes = now.getHours() * 60 + now.getMinutes();
 
-        const today = currentDayKey(now);
+        const today = currentDayKey(now,globalSettings.lanTimeZone);
 
         Object.entries(eventsData).forEach(([id, evt]) => {
             if (!evt.time || remindedEventIds.has(id)) return;
@@ -6433,7 +6427,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!container) return;
         container.innerHTML = '<div style="text-align:center; color:var(--secondary-text);">Chargement...</div>';
 
-        db.ref('lan/history').orderByChild('timestamp').once('value').then(snapshot => {
+        db.ref('lan/historyIndex').orderByChild('timestamp').once('value').then(snapshot => {
             const data = snapshot.val();
             container.innerHTML = '';
             if (!data) {
@@ -6461,7 +6455,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         askConfirm(`Supprimer « ${entry.name || 'LAN'} » de l'historique ?`, { danger: true })
                             .then(ok => {
                                 if (!ok) return;
-                                db.ref(`lan/history/${entry.id}`).remove()
+                                desktopHistory.remove(entry.id)
                                     .then(() => {
                                         card.remove();
                                         showToast('LAN supprimée de l\'historique.', 'success');
@@ -6483,12 +6477,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     entry.topGames.slice(0, 5).forEach((game, i) => {
                         const row = document.createElement('div');
                         row.className = 'player-row';
-                        row.innerHTML = `<span class="player-row__rank">#${i + 1}</span><span class="player-row__name">${escapeHtml(game.name)}</span><span class="player-row__score">${game.score} pts</span>`;
+                        row.innerHTML = `<span class="player-row__rank">#${i + 1}</span><span class="player-row__name">${escapeHtml(game.name)}</span><span class="player-row__score">${escapeHtml(String(game.score))} pts</span>`;
                         list.appendChild(row);
                     });
                     card.appendChild(list);
                 }
-                card.appendChild(LanRuntime.archiveDetails(entry));
+                card.appendChild(LanRuntime.archiveDetails(entry,()=>desktopHistory.load(entry.id)));
                 container.appendChild(card);
             });
         });
@@ -6543,7 +6537,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const role = document.getElementById('role-type-select').value;
         if (!uid) { showToast('Veuillez sélectionner un joueur.', 'error'); return; }
 
-        db.ref('lan/roles/' + uid).set(role)
+        LanAccess.request(auth.currentUser, {kind:'role',uid,role:role||'member'})
             .then(() => showToast('Rôle mis à jour avec succès !', 'success'))
             .catch(err => showToast('Erreur: ' + err.message, 'error'));
     });
@@ -6554,7 +6548,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const role = document.getElementById('role-type-select-lan').value;
         if (!uid) { showToast('Veuillez sélectionner un joueur.', 'error'); return; }
 
-        db.ref('lan/roles/' + uid).set(role)
+        LanAccess.request(auth.currentUser, {kind:'role',uid,role:role||'member'})
             .then(() => showToast('Rôle mis à jour avec succès !', 'success'))
             .catch(err => showToast('Erreur: ' + err.message, 'error'));
     });
@@ -6600,7 +6594,7 @@ document.addEventListener('DOMContentLoaded', () => {
             newEvent.rsvps[user.uid] = 'accepted';
 
             const newEventRef = eventsRef.push();
-            newEventRef.set(newEvent)
+            Promise.resolve().then(()=>newEventRef.set(LanTime.eventPatch(newEvent,globalSettings)))
                 .then(() => {
                     showToast("Événement créé avec succès !", "success");
                     // Send notifications to everyone for all events (invasive if global)
@@ -6735,6 +6729,7 @@ document.addEventListener('DOMContentLoaded', () => {
         intro.textContent = options.intro || '';
         intro.style.display = options.intro ? 'block' : 'none';
         ok.textContent = options.submitLabel || 'Valider';
+        ok.disabled=false; ok.removeAttribute('aria-busy');
 
         mount.innerHTML = '';
         const inputs = {};
@@ -6770,6 +6765,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             input.className = 'luxury-input shop-field';
+            input.id='lan-form-'+field.key;
+            const label=group.querySelector('label'); if(label)label.htmlFor=input.id;
             if (field.placeholder) input.placeholder = field.placeholder;
             if (field.value !== undefined && field.value !== null) input.value = String(field.value);
             group.appendChild(input);
@@ -6787,12 +6784,15 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         modal.style.display = 'flex';
+        const generation=Symbol('form'); modal.__lanFormGeneration=generation;
         const first = Object.values(inputs)[0];
-        if (first) { first.focus(); if (first.select) first.select(); }
 
         return new Promise(resolve => {
+            let settled=false;
             const close = (value) => {
+                if(settled)return;settled=true;
                 modal.style.display = 'none';
+                release();
                 /* On remplace les gestionnaires plutôt que d'en empiler : la
                    modale sert à tout, et deux ouvertures laisseraient deux
                    écouteurs qui résoudraient deux promesses. */
@@ -6802,18 +6802,29 @@ document.addEventListener('DOMContentLoaded', () => {
                 document.removeEventListener('keydown', onKey);
                 resolve(value);
             };
-            const submit = () => {
+            let submitting = false;
+            const submit = async () => {
+                if (submitting) return;
                 const values = {};
                 Object.keys(inputs).forEach(key => { values[key] = inputs[key].value; });
-                close(values);
+                if (options.onSubmit) {
+                    submitting = true; const finish = LanUI.pending(ok);
+                    const feedback = LanUI.localStatus(mount,'submit');
+                    LanUI.feedback(feedback,'Envoi…','pending');
+                    try { await options.onSubmit(values); close(values); }
+                    catch (error) { if(!settled && modal.__lanFormGeneration===generation) LanUI.feedback(feedback,'Envoi refusé : '+error.message,'error'); }
+                    finally { if(modal.__lanFormGeneration===generation)finish(); submitting = false; }
+                } else close(values);
             };
             const onKey = (e) => {
                 if (e.key === 'Escape') close(null);
                 /* Entrée valide, sauf dans une zone de texte où elle sert à
                    passer à la ligne. */
-                if (e.key === 'Enter' && e.target && e.target.tagName !== 'TEXTAREA') submit();
+                if (e.key === 'Enter' && e.target && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON' && e.target.tagName !== 'SELECT') { e.preventDefault(); submit(); }
             };
 
+            const release = LanUI.dialog(modal, { close: () => close(null), initialFocus: first || ok });
+            if (first?.select) first.select();
             ok.onclick = submit;
             cancel.onclick = () => close(null);
             modal.onclick = (e) => { if (e.target === modal) close(null); };
@@ -7024,7 +7035,7 @@ document.addEventListener('DOMContentLoaded', () => {
             // Ne pas écraser une saisie en cours : la mise à jour temps réel
             // arrive pendant que l'admin tape.
             if (document.activeElement === input) return;
-            input.value = globalSettings[input.dataset.schedule] || '';
+            input.value = globalSettings[input.dataset.schedule] || (input.dataset.schedule==='lanTimeZone'?LanTime.defaultZone():'');
         });
     }
 
@@ -7044,7 +7055,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
 
-                db.ref('lan/settings').update(update)
+                Promise.resolve().then(()=>db.ref('lan/settings').update(LanTime.schedulePatch(update)))
                     .then(() => showToast('Date et lieu annoncés à tout le monde.', 'success'))
                     .catch(error => showToast('Erreur : ' + error.message, 'error'));
             });
@@ -7142,12 +7153,12 @@ document.addEventListener('DOMContentLoaded', () => {
     function refreshAgendaTime() {
         const mount = document.getElementById('agenda-timeline');
         if (!mount || !mount.getClientRects().length) return;
-        const now = new Date(), today = currentDayKey(now);
+        const now = new Date(), today = currentDayKey(now,globalSettings.lanTimeZone);
         const agenda = buildAgenda(window._latestEventsData || {}, globalSettings.lanDate || '');
-        const next = nextEventInAgenda(agenda, now), events = new Map(agenda.flatMap(day => day.events).map(evt => [evt.id, evt]));
+        const next = nextEventInAgenda(agenda,now,globalSettings.lanTimeZone), events = new Map(agenda.flatMap(day => day.events).map(evt => [evt.id, evt]));
         mount.querySelectorAll('.agenda__slot').forEach(item => {
             const evt = events.get(item.dataset.eventId); if (!evt) return;
-            item.classList.toggle('is-past', isEventPast(evt, now));
+            item.classList.toggle('is-past', isEventPast(evt,now,globalSettings.lanTimeZone));
             const isNext = next?.id === evt.id; item.classList.toggle('is-next', isNext);
             const tag = item.querySelector('.agenda__tag');
             if (!isNext) tag?.remove();
@@ -7160,7 +7171,7 @@ document.addEventListener('DOMContentLoaded', () => {
             marker ||= buildNowMarker(now);
             marker.querySelector('.agenda__now-label').textContent = 'maintenant · ' + twoDigits(now.getHours()) + ':' + twoDigits(now.getMinutes());
             const list = section.querySelector('.agenda__list');
-            const following = [...list.querySelectorAll('.agenda__slot')].find(item => { const evt = events.get(item.dataset.eventId); return evt && evt.order !== null && evt.order > nowNightMinutes(now); }) || null;
+            const following = [...list.querySelectorAll('.agenda__slot')].find(item => { const evt = events.get(item.dataset.eventId); return evt && evt.order !== null && evt.order > nowNightMinutes(now,globalSettings.lanTimeZone); }) || null;
             if (marker.parentNode !== list || marker.nextSibling !== following) list.insertBefore(marker, following);
         });
     }
@@ -7181,9 +7192,9 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        const today = currentDayKey(now);
-        const nowOrder = nowNightMinutes(now);
-        const next = nextEventInAgenda(agenda, now);
+        const today = currentDayKey(now,globalSettings.lanTimeZone);
+        const nowOrder = nowNightMinutes(now,globalSettings.lanTimeZone);
+        const next = nextEventInAgenda(agenda,now,globalSettings.lanTimeZone);
 
         agenda.forEach(day => {
             const section = document.createElement('section');
@@ -7216,7 +7227,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     markerPlaced = true;
                 }
                 list.appendChild(buildAgendaSlot(evt, {
-                    isPast: isEventPast(evt, now),
+                    isPast: isEventPast(evt,now,globalSettings.lanTimeZone),
                     isNext: !!next && next.id === evt.id
                 }));
             });
@@ -7249,7 +7260,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Une soirée entièrement jouée retombe sur les derniers événements,
         // faute de mieux : un cadre vide n'apprendrait rien.
-        const upcoming = eventsArray.filter(evt => !isEventPast(evt, now));
+        const upcoming = eventsArray.filter(evt => !isEventPast(evt,now,globalSettings.lanTimeZone));
         const previewSource = upcoming.length ? upcoming : eventsArray.slice(-3);
 
         previewSource.slice(0, 3).forEach(evt => {
@@ -7456,8 +7467,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // Bell is always visible once authenticated
         btnNotif.style.display = 'grid';
 
-        const notifsArray = Object.entries(notifsData).map(([id, data]) => ({ id, ...data }));
-        notifsArray.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+        const notifsArray = LanNotifications.list(notifsData);
 
         const unreadCount = notifsArray.filter(n => !n.read).length;
 
@@ -7974,6 +7984,7 @@ document.addEventListener('DOMContentLoaded', () => {
         renderLanTitlesPanel();
         renderXpBoard();
         updateShopPaneBadge(user);
+        LanUI.shop();
     }
 
     // « Mes demandes » vit derrière un onglet : c'est par là qu'on apprend
@@ -8177,6 +8188,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ? (isInventoryCatalogItem(item) ? 'Ajouter à l’inventaire' : (item.needsTarget ? 'Viser' : 'Prendre'))
             : verdict.why;
         buy.disabled = !verdict.ok;
+        buy.dataset.buyItem = id;
         buy.addEventListener('click', () => requestPurchase(id, item));
         actions.appendChild(buy);
 
@@ -8304,6 +8316,7 @@ document.addEventListener('DOMContentLoaded', () => {
         buy.style.padding = '12px 24px';
         buy.textContent = verdict.ok ? 'Acheter un booster' : verdict.why;
         buy.disabled = !verdict.ok;
+        buy.dataset.buyItem = id;
         buy.addEventListener('click', () => requestPurchase(id, item));
         side.appendChild(buy);
 
@@ -8537,6 +8550,7 @@ document.addEventListener('DOMContentLoaded', () => {
         renderChallengeList(user);
         renderSuggestions(user);
         updateDefisBadge();
+        LanUI.challenges({isGm:window.currentUserIsGamemaster,waiting:pendingClaims(globalQuests).length+proposedChallenges(globalQuests).length,mine:claimsOf(globalQuests,user.uid).length});
 
         document.getElementById('btn-new-challenge').textContent =
             window.currentUserIsGamemaster ? '+ Créer un défi' : '+ Proposer un défi';
@@ -8562,8 +8576,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!window.currentUserIsGamemaster || !queue.length) { panel.style.display = 'none'; return; }
 
         panel.style.display = 'block';
-        mount.innerHTML = '';
-        queue.forEach(claim => {
+
+        LanUI.rows(mount, queue, claim => {
             const card = document.createElement('div');
             card.className = 'shop-request';
             const witness = claim.witnessName ? ` — témoin : ${escapeHtml(claim.witnessName)}` : '';
@@ -8598,7 +8612,7 @@ document.addEventListener('DOMContentLoaded', () => {
             actions.appendChild(no);
 
             card.appendChild(actions);
-            mount.appendChild(card);
+            return card;
         });
     }
 
@@ -8610,9 +8624,13 @@ document.addEventListener('DOMContentLoaded', () => {
     function resolveClaim(claim, status) {
         const user = auth.currentUser;
         if (!user) return;
+        const finish = LanUI.localAction(document.getElementById('claims-queue'), document.activeElement?.matches('button') ? document.activeElement : null);
+        const feedback = LanUI.localStatus(document.getElementById('lan-defis'), 'claim-resolution');
+        LanUI.feedback(feedback, 'Traitement de « '+(claim.title || 'Défi')+' »…', 'pending');
         return LanRuntime.resolveClaim(db, claim.id, status, user, firebase.database.ServerValue.TIMESTAMP)
             .then(desktopSession.guard(result => {
-                if (result.replayed) { showToast('Déjà traité, aucun nouveau paiement.', 'success'); return; }
+                finish(true);
+            if (result.replayed) { LanUI.feedback(feedback, 'Déjà traité, aucun nouveau paiement.', 'success'); return; }
                 if (claim.uid !== user.uid) {
                     db.ref('lan/notifications/' + claim.uid + '/' + user.uid + '__claim__' + claim.id).set({
                         message: '« ' + (claim.title || 'Défi') + ' » ' + (status === 'granted' ? 'validé !' : 'refusé.'),
@@ -8620,9 +8638,9 @@ document.addEventListener('DOMContentLoaded', () => {
                         read: false, timestamp: firebase.database.ServerValue.TIMESTAMP, senderId: user.uid
                     }).catch(() => {});
                 }
-                showToast(status === 'granted' ? 'Validé et payé.' : 'Refusé.', 'success');
+                LanUI.feedback(feedback, '« '+(claim.title || 'Défi')+' » : '+(status === 'granted' ? 'validé et payé.' : 'refusé.'), 'success');
             }))
-            .catch(desktopSession.guard(error => showToast('Erreur : ' + error.message, 'error')));
+            .catch(desktopSession.guard(error => { finish(false); LanUI.feedback(feedback, 'Validation refusée : '+error.message, 'error'); }));
     }
 
     /* --- Les propositions des joueurs ------------------------------------ */
@@ -8708,7 +8726,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const mount = document.getElementById('myclaims-list');
         if (!panel || !mount) return;
 
-        const mine = claimsOf(globalQuests, user.uid).filter(c => c.status === 'pending');
+        const mine = claimsOf(globalQuests, user.uid);
         if (!mine.length) { panel.style.display = 'none'; return; }
 
         panel.style.display = 'block';
@@ -8718,7 +8736,7 @@ document.addEventListener('DOMContentLoaded', () => {
             row.className = 'shop-move';
             row.innerHTML = `
                 <span class="shop-move__text">${escapeHtml(claim.title || 'Défi')}
-                    <span class="shop-move__why">en attente${claim.note ? ' · « ' + escapeHtml(claim.note) + ' »' : ''}</span>
+                    <span class="shop-move__why">${claim.status === 'pending' ? 'en attente' : claim.status === 'granted' ? 'validé' : 'refusé'}${claim.note ? ' · « ' + escapeHtml(claim.note) + ' »' : ''}</span>
                 </span>
             `;
             const cancel = document.createElement('button');
@@ -8729,7 +8747,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     .then(() => showToast('Réclamation retirée.', 'success'))
                     .catch(err => showToast('Erreur : ' + err.message, 'error'));
             });
-            row.appendChild(cancel);
+            if (claim.status === 'pending') row.appendChild(cancel);
             mount.appendChild(row);
         });
     }
@@ -8931,10 +8949,8 @@ document.addEventListener('DOMContentLoaded', () => {
                   placeholder: 'Facultatif, mais ça aide à trancher.' },
                 { key: 'witness', type: 'select', label: 'Un témoin ?',
                   options: playerOptions(true) }
-            ]
-        }).then(values => {
-            if (!values) return;
-            db.ref('lan/claims').push().set({
+            ],
+            onSubmit: values => db.ref('lan/claims').push().set({
                 challengeId: challenge.id,
                 ...LanRuntime.claimQuote(challenge),
                 title: challenge.title || 'Défi',
@@ -8948,8 +8964,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 status: 'pending',
                 ts: firebase.database.ServerValue.TIMESTAMP
             })
-                .then(() => showToast('Envoyé ! L\'admin tranchera.', 'success'))
-                .catch(err => showToast('Erreur : ' + err.message, 'error'));
+                .then(desktopSession.guard(() => LanUI.feedback(LanUI.localStatus(document.getElementById('lan-defis'),'claim-submit'),'Demande envoyée. Retrouve-la dans Mes demandes.','success')))
         });
     }
 
@@ -9382,15 +9397,21 @@ document.addEventListener('DOMContentLoaded', () => {
         const user = auth.currentUser;
         if (!user) return Promise.resolve();
         const count = Math.max(1, Math.min(50, Math.floor(Number(quantity) || 1)));
+        const buttons = [...document.querySelectorAll('[data-buy-item="'+CSS.escape(itemId)+'"]')];
+        if (document.activeElement?.matches('button')) buttons.push(document.activeElement);
+        const finishes = [...new Set(buttons)].map(button => LanUI.pending(button, 'Achat…'));
+        const feedback = LanUI.localStatus(document.querySelector('#lan-boutique'), 'purchase');
+        LanUI.feedback(feedback, 'Achat de '+(item.name || 'l’article')+' en cours…', 'pending');
         return LanRuntime.sendCommand(user, globalSettings, 'buy', { itemId, quantity: count, expectedPrice: Number(item.price) || 0, targetUid: targetUid || null })
             .then(desktopSession.guard(result => {
                 if (!LanRuntime.takeCommandFeedback(result)) return;
                 if (isPackItem(item)) (result.purchaseIds || []).forEach(id => sealedQuietly.add(id));
-                showToast((item.name || 'Article') + (count > 1 ? ' ×' + count : '') + ' acheté.', 'success');
+                LanUI.feedback(feedback, (item.name || 'Article') + (count > 1 ? ' ×' + count : '') + ' acheté.', 'success');
                 if (targetUid && targetUid !== user.uid) sendNotification(targetUid,
                     (user.displayName || 'Un joueur') + ' te joue « ' + (item.name || 'un handicap') + ' »', 'info');
             }))
-            .catch(desktopSession.guard(error => showToast('Erreur : ' + error.message, 'error')));
+            .catch(desktopSession.guard(error => LanUI.feedback(feedback, 'Achat refusé : ' + error.message, 'error')))
+        .finally(() => finishes.forEach(finish => finish()));
     }
 
     function requestPurchase(itemId, item) {
@@ -9763,8 +9784,8 @@ document.addEventListener('DOMContentLoaded', () => {
             ? 'Afficher le set actif ou une collection archivée'
             : 'Les anciens sets apparaîtront après la prochaine LAN archivée';
         select.onchange = () => {
-            tcgArchiveKey = select.value;
-            renderCollection();
+            const id=select.value; select.disabled=true;
+        (id?desktopHistory.load(id,{notify:true}):Promise.resolve()).then(()=>{tcgArchiveKey=id;renderCollection();}).catch(error=>{select.disabled=false;showToast(error.message,"error");});
         };
 
         const hint = document.getElementById('tcg-set-view-hint');
@@ -9786,15 +9807,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Un échange se lit à l'échelle de la soirée, pas du calendrier :
     // formatAge() compte en jours, ce qui dirait « aujourd'hui » toute la nuit.
-    function timeSince(ts) {
-        if (!ts) return '';
-        const minutes = Math.floor((Date.now() - ts) / 60000);
-        if (minutes < 1) return "à l'instant";
-        if (minutes < 60) return `il y a ${minutes} min`;
-        const hours = Math.floor(minutes / 60);
-        if (hours < 24) return `il y a ${hours} h`;
-        return `il y a ${Math.floor(hours / 24)} j`;
-    }
+    function timeSince(ts){ return LanLocale.relative(ts); }
 
     /* Les illustrations générées pour les Signature, chargées à la demande.
        Elles vivent sous `lan/cardArt`, à côté de `lan/tcg` et non dedans : ce
@@ -9815,9 +9828,9 @@ document.addEventListener('DOMContentLoaded', () => {
     function ensureGeneratedArt(gameKey) {
         if (!gameKey || generatedArtWatched.has(gameKey)) return;
         generatedArtWatched.add(gameKey);
-        db.ref('lan/cardArt/' + gameKey).on('value', snapshot => {
+        desktopSession.listen(db.ref('lan/cardArt/' + gameKey), snapshot => {
             const node = snapshot.val();
-            const data = (node && node.data) || null;
+            const data = safeMediaUrl(node && node.data) || null;
             const changed = generatedArt[gameKey] !== data;
             generatedArt[gameKey] = data;
             generatedArtNames[gameKey] = (node && node.name) || '';
@@ -9840,9 +9853,8 @@ document.addEventListener('DOMContentLoaded', () => {
        carte. On repeint donc les images déjà à l'écran, où qu'elles soient,
        plutôt que de compter sur le redessin d'un seul panneau. */
     function applyGeneratedArt(gameKey, data) {
-        if (!data) return;
-        document.querySelectorAll('img[data-art-key]').forEach(img => {
-            if (img.dataset.artKey === gameKey) img.src = data;
+                document.querySelectorAll('img[data-art-key]').forEach(img => {
+            if (img.dataset.artKey === gameKey) img.src = data || DEFAULT_GAME_ICON;
         });
     }
 
@@ -9919,11 +9931,11 @@ document.addEventListener('DOMContentLoaded', () => {
         armCardArtFallback(imgEl, card);
 
         const known = cardImage(card, generatedArt);
-        if (known) { imgEl.src = known; return; }
+        if (known) { imgEl.src = safeMediaUrl(known,DEFAULT_GAME_ICON); return; }
 
         const label = card.name || card.gameKey;
         const cached = getCachedGameImage(label);
-        if (cached) { imgEl.src = cached; return; }
+        if (cached) { imgEl.src = safeMediaUrl(cached,DEFAULT_GAME_ICON); return; }
 
         imgEl.src = DEFAULT_GAME_ICON;
         imgEl.dataset.game = label;
@@ -9962,6 +9974,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (opts.onClick) {
             node.setAttribute('role', 'button');
             node.tabIndex = 0;
+        node.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); node.click(); } });
             node.addEventListener('click', opts.onClick);
         }
         return node;
@@ -9979,74 +9992,7 @@ document.addEventListener('DOMContentLoaded', () => {
        On passe par Pointer Events plutôt que mousemove : le même code sert au
        doigt et au stylet, sans branche tactile séparée. */
 
-    const REDUCED_MOTION = window.matchMedia
-        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    // Les brillantes partout, et la carte mise en scène (révélation, fiche)
-    // même ordinaire — c'est là qu'on la regarde vraiment.
-    const LIVE_CARD_SELECTOR = '.tcard.is-foil, .tcard--reveal, .card-solo .tcard';
-
-    let liveCard = null;
-    let livePointer = null;
-    // Un booléen posé AVANT la demande d'image, et levé dans le rappel : dans
-    // cet ordre, le drapeau ne peut pas rester coincé à « en attente » et figer
-    // le reflet pour le reste de la session.
-    let liveScheduled = false;
-
-    function paintLiveCard() {
-        const card = liveCard;
-        const event = livePointer;
-        if (!card || !event) return;
-
-        const box = card.getBoundingClientRect();
-        if (!box.width || !box.height) return;
-
-        const x = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
-        const y = Math.min(1, Math.max(0, (event.clientY - box.top) / box.height));
-        const dx = x - 0.5;
-        const dy = y - 0.5;
-
-        card.style.setProperty('--px', `${(x * 100).toFixed(2)}%`);
-        card.style.setProperty('--py', `${(y * 100).toFixed(2)}%`);
-        card.style.setProperty('--pxn', dx.toFixed(3));
-        card.style.setProperty('--pyn', dy.toFixed(3));
-        card.style.setProperty('--pfc', Math.min(1, Math.hypot(dx, dy) * 2).toFixed(3));
-        card.style.setProperty('--rx', `${(dy * -12).toFixed(2)}deg`);
-        card.style.setProperty('--ry', `${(dx * 12).toFixed(2)}deg`);
-    }
-
-    function releaseLiveCard() {
-        if (!liveCard) return;
-        liveCard.classList.remove('is-live');
-        ['--px', '--py', '--pxn', '--pyn', '--pfc', '--rx', '--ry']
-            .forEach(name => liveCard.style.removeProperty(name));
-        liveCard = null;
-        livePointer = null;
-    }
-
-    /* Un seul écouteur pour toute la page, et un rendu par image : la grille
-       peut afficher cinquante cartes, et cinquante écouteurs qui écrivent du
-       style à chaque pixel parcouru coûteraient plus cher que le reflet. */
-    document.addEventListener('pointermove', (e) => {
-        if (REDUCED_MOTION) return;
-        const card = e.target.closest ? e.target.closest(LIVE_CARD_SELECTOR) : null;
-        if (card !== liveCard) {
-            releaseLiveCard();
-            if (card) {
-                liveCard = card;
-                card.classList.add('is-live');
-            }
-        }
-        if (!liveCard) return;
-        livePointer = e;
-        if (liveScheduled) return;
-        liveScheduled = true;
-        requestAnimationFrame(() => { liveScheduled = false; paintLiveCard(); });
-    }, { passive: true });
-
-    document.addEventListener('pointerup', releaseLiveCard, { passive: true });
-    document.addEventListener('pointercancel', releaseLiveCard, { passive: true });
-    window.addEventListener('blur', releaseLiveCard);
+    /* Reflets partagés dans card-effects.js. */
 
     /* --- La fiche d'une carte -------------------------------------------- */
 
@@ -10080,10 +10026,17 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         body.innerHTML = lines.join('');
         modal.style.display = 'flex';
+        LanCardEffects.controls(stage);
+        modal.__lanRelease = LanUI.dialog(modal, { close: closeCardModal });
+    }
+
+    function closeCardModal() {
+        const modal = document.getElementById('card-modal'); modal.style.display = 'none';
+        modal.__lanRelease?.(); modal.__lanRelease = null; LanCardEffects.stop();
     }
 
     document.getElementById('card-modal-close')?.addEventListener('click', () => {
-        document.getElementById('card-modal').style.display = 'none';
+        closeCardModal();
     });
 
     /* --- Le rendu global -------------------------------------------------- */
@@ -10202,7 +10155,7 @@ document.addEventListener('DOMContentLoaded', () => {
         })).sort((a, b) => b.timestamp - a.timestamp);
         const archived = tcgArchivedSets(globalHistory).map(entry => ({
             kind: 'archive', id: entry.id, name: entry.setName,
-            cards: Object.keys((globalHistory[entry.id].tcgArchive || {}).setCards || {}).length,
+            cards: globalHistory[entry.id].tcgArchive?.cardCount ?? Object.keys((globalHistory[entry.id].tcgArchive || {}).setCards || {}).length,
             current: false, timestamp: entry.timestamp
         }));
         const entries = live.concat(archived);
@@ -10245,7 +10198,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 `Supprimer le set archivé « ${entry.name} » ? La LAN, ses votes et son classement restent dans l’historique ; seules les cartes archivées disparaissent.`,
                 { title: 'Supprimer ce set archivé', danger: true, confirmLabel: 'Supprimer le set' });
             if (!ok) return;
-            db.ref('lan/history/' + entry.id + '/tcgArchive').remove()
+            desktopHistory.remove(entry.id,true)
                 .then(() => {
                     if (tcgArchiveKey === entry.id) tcgArchiveKey = '';
                     showToast('Set archivé supprimé. L’historique de la LAN est conservé.', 'success');
@@ -10500,7 +10453,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!missing.length) return Promise.resolve({});
 
         return Promise.all(missing.map(game =>
-            fetch(`/api/get-game-image?name=${encodeURIComponent(game.name)}&fuzzy=1`)
+            LanApi.fetch(`/api/get-game-image?name=${encodeURIComponent(game.name)}&fuzzy=1`)
                 .then(res => (res.ok ? res.json() : null))
                 .then(data => (data && data.appId ? [game.key, data.appId] : null))
                 .catch(() => null)
@@ -10525,7 +10478,7 @@ document.addEventListener('DOMContentLoaded', () => {
             db.ref('lan/cardArt/' + key).once('value')
                 .then(snapshot => {
                     const node = snapshot.val();
-                    generatedArt[key] = (node && node.data) || null;
+                    generatedArt[key] = safeMediaUrl(node && node.data) || null;
                     generatedArtNames[key] = (node && node.name) || '';
                 })
                 .catch(() => { generatedArt[key] = null; })
@@ -10635,6 +10588,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const ART_MAX_WIDTH = 1024;
 
     function shrinkImage(file) {
+    if(!file||!/^image\/(png|jpeg|gif|webp)$/.test(file.type)||file.size>12*1024*1024)return Promise.reject(new Error('Image PNG, JPEG, GIF ou WebP de 12 Mo maximum requise.'));
         return new Promise((resolve, reject) => {
             const reader = new FileReader();
             reader.onerror = () => reject(new Error('Fichier illisible'));
@@ -10642,7 +10596,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 const image = new Image();
                 image.onerror = () => reject(new Error('Image illisible'));
                 image.onload = () => {
-                    const scale = Math.min(1, ART_MAX_WIDTH / (image.width || ART_MAX_WIDTH));
+                    if(image.width*image.height>40000000){reject(new Error('Image trop grande. Réduis sa résolution.'));return;}
+                const scale = Math.min(1, ART_MAX_WIDTH / (image.width || ART_MAX_WIDTH),1536/(image.height||1536));
                     const canvas = document.createElement('canvas');
                     canvas.width = Math.round(image.width * scale);
                     canvas.height = Math.round(image.height * scale);
@@ -10833,12 +10788,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     /* --- L'ouverture ------------------------------------------------------ */
 
-    let revealQueue = [];
-    let revealDone = [];
     // Ce que le joueur possédait AVANT d'ouvrir : c'est ce qui distingue une
     // nouvelle carte d'un double. Relevé avant l'écriture, parce qu'aussitôt
     // le paquet marqué ouvert, le rejeu compte déjà ses cartes comme acquises.
-    let revealOwned = new Set();
     let openingPack = false;
 
     function openPack(pack) {
@@ -10891,376 +10843,15 @@ document.addEventListener('DOMContentLoaded', () => {
        cartes une à une, puis la planche complète. Du plus commun au plus rare,
        et le brillant en dernier à rareté égale — la tension doit monter,
        jamais retomber. */
-    let revealPhase = 'pack';   // 'pack' → 'cards' → 'spread'
-    let revealFlipping = false;
-    /* Un clic arrivé pendant le demi-tour n'est pas perdu, il est mis de côté :
-       quatorze cartes s'enchaînent au rythme du joueur, pas à celui de
-       l'animation. */
-    let revealPending = false;
-
+    const desktopBooster = LanBooster.create({
+        root: document.getElementById('pack-reveal-overlay'), prefix: 'reveal-',
+        buildCard: buildCard, inspectCard: openCardModal, onClose: renderCollection,
+        blocked: () => document.getElementById('card-modal').style.display === 'flex' || !!document.querySelector('dialog[open]')
+    });
     function startReveal(pack, cards, ownedBefore) {
-        revealQueue = cards.slice().sort((a, b) =>
-            rarityIndex(b.rarity) - rarityIndex(a.rarity)
-            || (a.foil ? 1 : 0) - (b.foil ? 1 : 0));
-        revealDone = [];
-        revealOwned = ownedBefore;
-        revealPhase = 'pack';
-        revealFlipping = false;
-        revealPending = false;
-
-        document.getElementById('reveal-seal').textContent =
-            `Sceau ${new Date(pack.sealedAt).toLocaleTimeString('fr-FR')}`;
-        /* Le nom et l'illustration du booster ne viennent pas du paquet mais de
-           la soirée : un paquet créé pour un test ne doit pas s'appeler
-           « test » aux yeux de celui qui l'ouvre. */
-        const packArt = generatedArt[PACK_ART_KEY];
-        document.getElementById('reveal-packname').textContent =
-            packLabel({ name: generatedArtNames[PACK_ART_KEY] }, globalSettings.lanName);
-        document.getElementById('reveal-wrap').classList.toggle('has-art', !!packArt);
-        if (packArt) document.getElementById('reveal-packart').src = packArt;
-        document.getElementById('reveal-mute').textContent = Sfx.isEnabled() ? '🔊' : '🔇';
-        document.getElementById('reveal-flip').innerHTML = '';
-        document.getElementById('reveal-spread').className = 'reveal-spread';
-        document.getElementById('reveal-spread').innerHTML = '';
-        document.getElementById('reveal-sparks').innerHTML = '';
-        document.getElementById('reveal-pack').className = 'reveal-pack';
-        document.getElementById('reveal-wrap').style.setProperty('--cut', '0');
-        document.getElementById('reveal-hint').textContent = CUT_HINT;
-        cutFrom = null;
-        cutReached = 0;
-
-        const overlay = document.getElementById('pack-reveal-overlay');
-        overlay.className = 'reveal-overlay is-pack';
-        overlay.style.display = 'flex';
-        paintRevealFoot();
+        desktopBooster.start(pack, cards, ownedBefore, { art: generatedArt[PACK_ART_KEY],
+            label: packLabel({ name: generatedArtNames[PACK_ART_KEY] }, globalSettings.lanName) });
     }
-
-    /* Les pastilles disent où on en est sans qu'on ait à lire un compteur, et
-       se colorent à la rareté déjà sortie : la planche se dessine au fur et à
-       mesure. */
-    function paintRevealFoot() {
-        const dots = document.getElementById('reveal-dots');
-        const next = document.getElementById('reveal-next');
-        const all = document.getElementById('reveal-all');
-        dots.innerHTML = '';
-
-        if (revealPhase !== 'cards') {
-            all.style.display = 'none';
-            next.textContent = revealPhase === 'pack' ? 'Ouvrir' : 'Ranger dans ma collection';
-            return;
-        }
-
-        revealDone.concat(revealQueue).forEach((card, i) => {
-            const dot = document.createElement('span');
-            dot.className = i < revealDone.length
-                ? `reveal-dot is-done is-${card.rarity}` : 'reveal-dot';
-            dots.appendChild(dot);
-        });
-        all.style.display = revealQueue.length > 1 ? 'inline-block' : 'none';
-        next.textContent = revealQueue.length ? 'Carte suivante' : 'Voir le paquet';
-    }
-
-    /* Le retournement, sans preserve-3d : la carte pivote jusqu'à la tranche,
-       son contenu est échangé à mi-parcours, puis elle revient. Deux animations
-       plates valent mieux qu'une scène 3D, qui se brouille avec les modes de
-       fusion du brillant. */
-    /* Ce que chaque rareté déclenche à la révélation. Tout ne secoue pas
-       l'écran : si la commune fait le même bruit que la prestige, plus rien ne
-       compte. */
-    const RARITY_FX = {
-        signature: { sparks: 30, rays: true, shake: true, flash: true },
-        common: { sparks: 0, rays: false, shake: false, flash: false },
-        uncommon: { sparks: 0, rays: false, shake: false, flash: false },
-        rare: { sparks: 8, rays: false, shake: false, flash: false },
-        epic: { sparks: 14, rays: true, shake: true, flash: true },
-        showcase: { sparks: 22, rays: true, shake: true, flash: true }
-    };
-
-    const SPARK_COLORS = { rare: '#b79dff', epic: '#e6a2ff', showcase: '#ffd76a', signature: '#ffb066' };
-
-    /* Les éclats qui giclent du centre. Ils partent en couronne, avec assez de
-       désordre pour ne pas ressembler à une horloge. */
-    function fireSparks(rarity, count) {
-        const box = document.getElementById('reveal-sparks');
-        box.innerHTML = '';
-        if (!count || REDUCED_MOTION) return;
-
-        const color = SPARK_COLORS[rarity] || '#ffd76a';
-        for (let i = 0; i < count; i++) {
-            const angle = (i / count) * Math.PI * 2 + Math.random() * 0.5;
-            const distance = 140 + Math.random() * 190;
-            const spark = document.createElement('span');
-            spark.className = 'reveal-spark';
-            spark.style.setProperty('--sx', `${Math.cos(angle) * distance}px`);
-            spark.style.setProperty('--sy', `${Math.sin(angle) * distance}px`);
-            spark.style.setProperty('--spark', color);
-            spark.style.animationDelay = `${Math.random() * 90}ms`;
-            box.appendChild(spark);
-        }
-        setTimeout(() => { box.innerHTML = ''; }, 1100);
-    }
-
-    function flipToCard(card, isNew) {
-        const flip = document.getElementById('reveal-flip');
-        const burst = document.getElementById('reveal-burst');
-        const rays = document.getElementById('reveal-rays');
-        const overlay = document.getElementById('pack-reveal-overlay');
-        const fx = RARITY_FX[card.rarity] || RARITY_FX.common;
-
-        revealFlipping = true;
-        Sfx.flip();
-        flip.className = 'reveal-flip is-out';
-
-        setTimeout(() => {
-            const node = buildCard(card, { badge: isNew ? 'NOUVELLE' : 'double' });
-            node.classList.add('tcard--reveal');
-            flip.innerHTML = '';
-            flip.appendChild(node);
-            // Le retour est d'autant plus ample que la carte est rare.
-            flip.className = `reveal-flip is-in is-${card.rarity}`;
-
-            // L'éclat derrière la carte porte la couleur de sa rareté : on sait
-            // ce qu'on a sorti avant même d'avoir lu le nom.
-            burst.className = `reveal-burst is-firing is-${card.rarity}`;
-            void burst.offsetWidth;
-
-            rays.className = fx.rays ? `reveal-rays is-firing is-${card.rarity}` : 'reveal-rays';
-            if (fx.rays) void rays.offsetWidth;
-
-            fireSparks(card.rarity, fx.sparks);
-            Sfx.reveal(card.rarity);
-
-            overlay.classList.remove('is-shake', 'is-flash', 'is-flash-epic', 'is-flash-showcase');
-            void overlay.offsetWidth;
-            if (fx.shake && !REDUCED_MOTION) overlay.classList.add('is-shake');
-            if (fx.flash && !REDUCED_MOTION) overlay.classList.add('is-flash', `is-flash-${card.rarity}`);
-
-            /* Rendu dès que la carte est posée, sans attendre la fin du
-               retour : quatorze cartes, ça s'enchaîne vite, et un verrou d'une
-               demi-seconde avalerait un clic sur deux. Seul le demi-tour aller
-               est protégé, parce que c'est là que le contenu s'échange. */
-            revealFlipping = false;
-            if (revealPending) { revealPending = false; revealNextCard(); }
-        }, 170);
-    }
-
-    function revealNextCard() {
-        if (!revealQueue.length) return;
-        if (revealFlipping) { revealPending = true; return; }
-        const card = revealQueue.shift();
-        const isNew = !revealOwned.has(card.gameKey);
-        revealOwned.add(card.gameKey);
-        revealDone.push(card);
-        flipToCard(card, isNew);
-
-        if (rarityIndex(card.rarity) <= rarityIndex('epic')) {
-            showToast(`${rarityMeta(card.rarity).label} ! ${card.name}`, 'success');
-        }
-        paintRevealFoot();
-    }
-
-    /* La planche : les quatorze cartes d'un coup d'œil, dans l'ordre où on les
-       a sorties, avec ce que le paquet a vraiment apporté. */
-    function showRevealSpread() {
-        revealPhase = 'spread';
-        const spread = document.getElementById('reveal-spread');
-        spread.innerHTML = '';
-
-        const fresh = revealDone.filter((card, i) =>
-            revealDone.findIndex(other => other.gameKey === card.gameKey) === i).length;
-
-        revealDone.forEach((card, i) => {
-            const node = buildCard(card, { onClick: () => openCardModal(card) });
-            node.style.animationDelay = `${i * 35}ms`;
-            // Chaque carte se pose de travers, d'un côté ou de l'autre : une
-            // main qui étale des cartes ne les aligne pas au millimètre.
-            node.style.setProperty('--deal-tilt', `${(i % 2 ? 1 : -1) * (3 + (i % 3))}deg`);
-            node.classList.add('tcard--dealt');
-            spread.appendChild(node);
-        });
-
-        const best = revealDone.slice().sort((a, b) => rarityIndex(a.rarity) - rarityIndex(b.rarity))[0];
-        document.getElementById('reveal-seal').textContent =
-            `${revealDone.length} cartes · ${fresh} jeu${fresh > 1 ? 'x' : ''} différent${fresh > 1 ? 's' : ''}`
-            + (best ? ` · meilleure : ${rarityMeta(best.rarity).label}` : '');
-
-        document.getElementById('pack-reveal-overlay').className = 'reveal-overlay is-spread';
-        paintRevealFoot();
-    }
-
-    /* « Ranger dans ma collection » ne fait pas que fermer : les quatorze
-       cartes se rassemblent pour de bon. Chacune file vers le bas de l'écran en
-       tournant, d'après sa position réelle — c'est le geste de ramasser un
-       paquet étalé sur la table. */
-    function gatherAndClose() {
-        const spread = document.getElementById('reveal-spread');
-        const cards = Array.from(spread.querySelectorAll('.tcard'));
-
-        if (REDUCED_MOTION || !cards.length) { closeReveal(); return; }
-
-        const target = { x: window.innerWidth / 2, y: window.innerHeight - 60 };
-        cards.forEach((card, i) => {
-            const box = card.getBoundingClientRect();
-            card.style.setProperty('--gx', `${Math.round(target.x - (box.left + box.width / 2))}px`);
-            card.style.setProperty('--gy', `${Math.round(target.y - (box.top + box.height / 2))}px`);
-            card.style.setProperty('--gr', `${(i % 2 ? 1 : -1) * (8 + i * 2)}deg`);
-            // Les dernières partent en premier : la pile se referme du bas.
-            card.style.animationDelay = `${(cards.length - i) * 14}ms`;
-        });
-
-        spread.classList.add('is-gathering');
-        Sfx.gather();
-        setTimeout(closeReveal, 420 + cards.length * 14);
-    }
-
-    function closeReveal() {
-        const overlay = document.getElementById('pack-reveal-overlay');
-        overlay.className = 'reveal-overlay';
-        overlay.style.display = 'none';
-        document.getElementById('reveal-flip').innerHTML = '';
-        document.getElementById('reveal-spread').className = 'reveal-spread';
-        document.getElementById('reveal-spread').innerHTML = '';
-        document.getElementById('reveal-sparks').innerHTML = '';
-        revealQueue = [];
-        revealDone = [];
-        renderCollection();
-    }
-
-    /* Déchirer le paquet : on peut tirer la souris vers le bas (la fente suit,
-       et au-delà de la moitié le paquet cède) ou simplement cliquer. */
-    function tearPack() {
-        if (revealPhase !== 'pack') return;
-        revealPhase = 'cards';
-        const pack = document.getElementById('reveal-pack');
-        pack.classList.remove('is-tearing');
-        pack.classList.add('is-torn');
-        // L'entaille file jusqu'au bord : c'est elle qui déclenche tout le reste.
-        setCut(1);
-        Sfx.packOpen();
-        paintRevealFoot();
-
-        /* Le paquet reste à l'écran le temps de s'ouvrir en entier — la bande
-           s'envole, la lumière explose, les cartes montent. Basculer tout de
-           suite sur la scène des cartes masquerait le seul moment où l'on voit
-           le paquet céder, c'est-à-dire tout l'intérêt du geste. */
-        setTimeout(() => {
-            document.getElementById('pack-reveal-overlay').className = 'reveal-overlay is-cards';
-            revealNextCard();
-        }, 560);
-    }
-
-    /* Un seul geste fait tout avancer : le paquet s'ouvre, les cartes défilent,
-       la planche s'affiche, la collection se range. Le bouton, la scène et la
-       barre d'espace font exactement la même chose, pour qu'on puisse enchaîner
-       les boosters sans jamais viser.
-
-       Le piège d'avant : la scène ne réagissait que s'il RESTAIT des cartes. Sur
-       la dernière, cliquer ne faisait plus rien et il fallait aller chercher le
-       bouton — on avançait quatorze fois d'un geste, puis on butait. */
-    function advanceReveal() {
-        if (revealPhase === 'pack') { tearPack(); return; }
-        if (revealPhase === 'cards') {
-            if (revealQueue.length) revealNextCard();
-            else if (!revealFlipping) showRevealSpread();
-            return;
-        }
-        gatherAndClose();
-    }
-
-    document.getElementById('reveal-next')?.addEventListener('click', advanceReveal);
-
-    /* Espace et entrée avancent d'un cran, comme le bouton. C'est ce qui permet
-       d'enchaîner dix boosters sans lâcher la main. Jamais pendant une saisie,
-       et jamais sur un bouton — la barre d'espace y déclenche déjà le clic, et
-       réagir en plus ferait sauter deux cartes. */
-    document.addEventListener('keydown', (e) => {
-        if (e.key !== ' ' && e.key !== 'Spacebar' && e.key !== 'Enter') return;
-        const scene = document.getElementById('reveal');
-        if (!scene || !scene.classList.contains('is-open')) return;
-        const tag = (e.target && e.target.tagName) || '';
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
-        e.preventDefault();
-        advanceReveal();
-    });
-
-    /* Le tiré qui déchire. On mesure la course du pointeur sur la hauteur du
-       paquet : la fente s'ouvre en proportion, et passé 55 % l'emballage cède.
-       Un simple clic (course quasi nulle) ouvre aussi — il ne faut pas obliger
-       quelqu'un à découvrir un geste pour ouvrir son booster. */
-    /* Le glissement qui tranche. Le geste est LATÉRAL, comme sur un vrai
-       paquet : on entaille la bande du haut d'un bord à l'autre. La course est
-       mesurée une fois, au premier contact — relire la géométrie à chaque
-       déplacement forcerait un recalcul de mise en page par pixel parcouru. */
-    let cutFrom = null;
-    let cutSpan = 0;
-    let cutReached = 0;
-    /* Le dernier cran sonore franchi. L'entaille craque par paliers plutôt qu'à
-       chaque pixel : c'est ce qui lui donne son grain de fermeture éclair, et ça
-       évite de lancer cinquante sons par glissement. */
-    let cutHeard = 0;
-
-    const CUT_HINT = 'Glisse en travers pour ouvrir';
-
-    function setCut(value) {
-        cutReached = value;
-        document.getElementById('reveal-wrap').style.setProperty('--cut', value.toFixed(3));
-    }
-
-    document.getElementById('reveal-pack')?.addEventListener('pointerdown', (e) => {
-        if (revealPhase !== 'pack') return;
-        cutFrom = e.clientX;
-        cutHeard = 0;
-        // La largeur du paquet : trancher, c'est le traverser.
-        cutSpan = Math.max(60, document.getElementById('reveal-wrap').getBoundingClientRect().width * 0.8);
-        document.getElementById('reveal-pack').classList.add('is-tearing');
-        // Premier contact : c'est le geste qui autorise le son.
-        Sfx.wake();
-    });
-
-    document.getElementById('reveal-pack')?.addEventListener('pointermove', (e) => {
-        if (cutFrom === null) return;
-        // La valeur absolue : on tranche de gauche à droite ou l'inverse.
-        const progress = Math.max(0, Math.min(1, Math.abs(e.clientX - cutFrom) / cutSpan));
-        setCut(progress);
-        if (progress - cutHeard >= 0.07) { cutHeard = progress; Sfx.cut(progress); }
-        document.getElementById('reveal-hint').textContent = progress > 0.25 ? 'Encore…' : CUT_HINT;
-        if (progress >= 0.75) { cutFrom = null; tearPack(); }
-    }, { passive: true });
-
-    document.getElementById('reveal-pack')?.addEventListener('pointerup', () => {
-        if (cutFrom === null) return;
-        cutFrom = null;
-        // Course trop courte : c'était un simple clic, on ouvre quand même.
-        if (cutReached < 0.12) { tearPack(); return; }
-        // Relâché à mi-chemin : l'entaille se referme.
-        document.getElementById('reveal-pack').classList.remove('is-tearing');
-        setCut(0);
-        document.getElementById('reveal-hint').textContent = CUT_HINT;
-    });
-
-    document.getElementById('reveal-pack')?.addEventListener('pointercancel', () => {
-        cutFrom = null;
-        document.getElementById('reveal-pack').classList.remove('is-tearing');
-        setCut(0);
-    });
-
-    /* Le paquet entier d'un coup, pour qui a déjà ouvert dix boosters. */
-    document.getElementById('reveal-all')?.addEventListener('click', () => {
-        while (revealQueue.length) {
-            const card = revealQueue.shift();
-            revealOwned.add(card.gameKey);
-            revealDone.push(card);
-        }
-        revealFlipping = false;
-        revealPending = false;
-        showRevealSpread();
-    });
-
-    // Cliquer la scène avance aussi : on ne vise pas un bouton quatorze fois.
-    document.getElementById('reveal-stage')?.addEventListener('click', advanceReveal);
-    document.getElementById('reveal-pack')?.addEventListener('click', () => {
-        if (revealPhase === 'pack') document.getElementById('reveal-next').click();
-    });
 
     /* --- La grille du set ------------------------------------------------- */
 

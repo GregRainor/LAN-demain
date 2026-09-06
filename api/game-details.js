@@ -51,12 +51,14 @@ function pickTrailer(movies) {
     };
 }
 
-import { guard } from './_guard.js';
+import { integrationGuard } from './_guard.js';
+import http from '../server/http.cjs';
+const fetch = http.boundedFetch;
 
 export default async function handler(request, response) {
     // Endpoint public (données Steam publiques) : contrôle d'origine seul,
     // pas de rate-limit — la marquee tire beaucoup d'images en rafale.
-    if (guard(request, response)) return;
+    if (await integrationGuard(request, response, { weight: 4 })) return;
 
     const { appid, name } = request.query;
 
@@ -122,7 +124,7 @@ export default async function handler(request, response) {
         });
 
     } catch (error) {
-        console.error('Erreur interne du serveur:', error);
+        console.error('Integration request failed');
         return response.status(500).json({ error: 'Erreur interne du serveur' });
     }
 }

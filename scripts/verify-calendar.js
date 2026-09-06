@@ -72,8 +72,8 @@ assert.strictEqual(new URL(allDayLinks.outlook).searchParams.get('allday'), 'tru
 assert.strictEqual(new URL(allDayLinks.yahoo).searchParams.get('dur'), 'allday');
 
 const timedIcs = calendar.buildLanIcs(timedSettings);
-assert(/DTSTART:20260828T140000\r\n/.test(timedIcs));
-assert(/DTEND:20260830T200000\r\n/.test(timedIcs),
+assert(timedIcs.includes('DTSTART:'+calendar.utcCalendarDateTime(timedEvent.start)+'\r\n'));
+assert(timedIcs.includes('DTEND:'+calendar.utcCalendarDateTime(timedEvent.end)+'\r\n'),
     'The .ics timed event must preserve the announced 28–30 August range');
 const ics = calendar.buildLanIcs(allDaySettings);
 assert(/DTSTART;VALUE=DATE:20260828\r\n/.test(ics));

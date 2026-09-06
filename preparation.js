@@ -26,6 +26,7 @@ const LanPreparation = (() => {
             const header = node('header'), title = node('h2','Avant de jouer'); title.id='lan-preparation-title';
             const exit = node('button','Fermer'); exit.type='button'; exit.addEventListener('click',close); header.append(title,exit);
             const intro = node('p'), status = node('p'); status.setAttribute('role','status');
+            const progress=node('progress'); progress.className='lan-preparation-progress'; progress.setAttribute('aria-label','Préparation de la LAN');
             const tabs = node('div',undefined,'lan-preparation-tabs');
             const panels = {}, maps = {personal:new Map(),collective:new Map()};
             for (const type of ['personal','collective']) {
@@ -41,7 +42,7 @@ const LanPreparation = (() => {
             const add = node('button','Ajouter'); add.type='submit'; form.append(input,target,templateLabel,add);
             const overview=node('details',undefined,'lan-preparation-overview'), overviewTitle=node('summary','Préparatifs des joueurs'), overviewRows=node('div'); overview.append(overviewTitle,overviewRows);
             const launch=node('button','Démarrer la LAN'), foot=node('p','Les cases servent à s’organiser. L’admin peut lancer la soirée même si tout n’est pas coché.'); launch.type='button';
-            dialog.append(header,intro,status,tabs,form,overview,launch,foot); document.body.appendChild(dialog); dialog.showModal();
+            dialog.append(header,intro,status,progress,tabs,form,overview,launch,foot); document.body.appendChild(dialog); dialog.showModal();
             dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
             let settings=initial.settings, votes=initial.votes, data={}, templates={}, lanId='', offRound=()=>{}, loaded=false;
             const context = () => ({ ...getContext(), settings, votes });
@@ -69,14 +70,16 @@ const LanPreparation = (() => {
                             const line=node('div',undefined,'lan-check-row'), label=node('label'), check=node('input'), text=node('span');check.type='checkbox';
                             label.append(check,text);line.appendChild(label);
                             const owner=node('select'); owner.setAttribute('aria-label','Responsable de '+row.label);
+                            const ownerButton=node('button','Choisir un responsable'); ownerButton.type='button'; ownerButton.className='lan-check-owner'; owner.hidden=true;
+                            ownerButton.addEventListener('click',()=>{owner.hidden=!owner.hidden;if(!owner.hidden)owner.focus();});
                             if(type==='collective') {
                                 const empty=node('option','Personne pour le moment');empty.value='';owner.appendChild(empty);
                                 for(const[playerId,profile]of Object.entries(ctx.profiles||{})) {const opt=node('option',profile.name||'Joueur');opt.value=playerId;owner.appendChild(opt);}
                                 if(!owner.querySelector('option[value="'+CSS.escape(uid)+'"]')) {const opt=node('option','Moi');opt.value=uid;owner.appendChild(opt);}
-                                line.appendChild(owner);
+                                line.append(ownerButton,owner);
                             }
                             check.addEventListener('change',()=>save(type,id,{label:item.label,done:check.checked}).catch(()=>{}));
-                            owner.addEventListener('change',()=>save(type,id,{label:item.label,assigneeUid:owner.value||null}).catch(()=>{}));
+                            owner.addEventListener('change',()=>save(type,id,{label:item.label,assigneeUid:owner.value||null}).then(()=>{owner.hidden=true;ownerButton.focus();}).catch(()=>{}));
                             const rename=node('button','Modifier');rename.type='button';rename.className='lan-check-rename';rename.setAttribute('aria-label','Modifier le libellé : '+row.label);
                             rename.hidden=type==='collective'&&!ctx.isAdmin;
                             rename.addEventListener('click',()=>{
@@ -86,12 +89,13 @@ const LanPreparation = (() => {
                                 const cancel=node('button','Annuler');cancel.type='button';cancel.addEventListener('click',()=>{edit.remove();rename.focus();});edit.append(field,commit,cancel);line.appendChild(edit);field.focus();
                                 edit.addEventListener('submit',async event=>{event.preventDefault();if(!field.value.trim())return;try{await save(type,id,{label:field.value.trim()});edit.remove();rename.focus();}catch{}});
                             });line.appendChild(rename);
-                            item={line,check,text,owner,rename,label:row.label};maps[type].set(id,item);panels[type].appendChild(line);
+                            item={line,check,text,owner,ownerButton,rename,label:row.label};maps[type].set(id,item);panels[type].appendChild(line);
                         }
                         item.label=row.label||defs[type][id]||'À préparer';item.text.textContent=item.label;item.check.checked=row.done===true;
                         item.rename.hidden=!!locked || (type==='collective'&&!ctx.isAdmin);
                         item.check.disabled=!loaded || !!locked || (type==='collective'&&!ctx.isAdmin&&row.assigneeUid!==uid);
                         item.owner.value=row.assigneeUid||'';item.owner.disabled=!!locked || (!ctx.isAdmin&&row.assigneeUid&&row.assigneeUid!==uid);
+                        item.ownerButton.textContent='Responsable : '+(item.owner.selectedOptions[0]?.textContent||'à choisir'); item.ownerButton.disabled=item.owner.disabled;
                         for(const option of item.owner.options)option.disabled=!ctx.isAdmin&&option.value!==uid&&option.value!=='';
                     }
                     for(const[id,item]of maps[type])if(!rows[id]){item.line.remove();maps[type].delete(id);}
@@ -108,6 +112,7 @@ const LanPreparation = (() => {
                     }
                     existing.forEach(row=>row.remove());
                 }
+                progress.max=total || 1; progress.value=done; progress.hidden=!loaded;
                 status.textContent=loaded?done+' / '+total+' éléments prêts'+(locked?' · Consultation seule':''):'Chargement…';
             }
             form.addEventListener('submit',async event=>{

@@ -110,7 +110,7 @@ const baseline = process.env.LAN_G1_BASELINE === '1';
                     window.__eng03TcgCount = 0;
                     const original = tcgReplay;
                     tcgReplay = (...args) => { window.__eng03TcgCount++; return original(...args); };
-                    window.__eng03Unrelated = 0;
+                    window.__eng03Unrelated = 0;window.__validationLong=[];window.__validationStart=performance.now();new PerformanceObserver(list=>{for(const entry of list.getEntries())if(entry.startTime>=window.__validationStart&&entry.duration>50)window.__validationLong.push(entry.duration);}).observe({type:'longtask'});
                     const mount = document.getElementById(mode === 'mobile' ? 'm-history' : 'lan-library');
                     window.__eng03Observer = new MutationObserver(records => { window.__eng03Unrelated += records.length; });
                     if (!mount) throw Error('Missing observed unrelated view');
@@ -123,10 +123,10 @@ const baseline = process.env.LAN_G1_BASELINE === '1';
                 const state = await page.evaluate(() => ({
                     cardPreserved: window.__eng03Card.isConnected,
                     inputPreserved: document.activeElement === window.__eng03Input && window.__eng03Input.value === 'Mon brouillon reste intact',
-                    tcgReplays: window.__eng03TcgCount, unrelatedMutations: window.__eng03Unrelated
+                    tcgReplays: window.__eng03TcgCount, unrelatedMutations: window.__eng03Unrelated, longTasks:window.__validationLong
                 }));
                 assert.equal(state.cardPreserved, true); assert.equal(state.inputPreserved, true);
-                assert.equal(state.tcgReplays, 0); assert.equal(state.unrelatedMutations, 0);
+                assert.deepEqual(state.longTasks,[],'Validation must not create a long task over 50 ms');assert.equal(state.tcgReplays, 0); assert.equal(state.unrelatedMutations, 0);
                 assert.deepEqual(client.errors, []);
                 results.push({ mode, replay, concurrentValidation: state, errors: client.errors });
                 console.log(JSON.stringify(results.at(-1)));

@@ -43,7 +43,7 @@ async function verifyIdentity(config, token) {
 }
 function createStore(config) {
     async function request(relative, options={}) {
-        if(!/^lan(?:\/[A-Za-z0-9_-]+)*$/.test(relative)) throw problem('PATH','Invalid server path.',500);
+        if(!/^(?:lan|status)(?:\/[A-Za-z0-9_-]+)*$/.test(relative)) throw problem('PATH','Invalid server path.',500);
         const url=new URL('/'+relative+'.json',config.database);
         if(config.namespace) url.searchParams.set('ns',config.namespace);
         const response=await fetch(url,{...options,headers:{authorization:'Bearer '+await config.access(),'content-type':'application/json',...options.headers},signal:AbortSignal.timeout(8000)});

@@ -10,7 +10,7 @@ process.env.LAN_COMMANDS_TEST='1';
  const config=emulatorConfig(), stores=[createStore(config),createStore(config)];
  const admin=await signInUser('commerce-admin'), player=await signInUser('commerce-player'), other=await signInUser('commerce-other');
  const fixture=makeLan({admin:admin.uid,player:player.uid,other:other.uid});
- fixture.lan.roles[other.uid]='admin';
+ fixture.lan.access.members[other.uid]='admin';
  fixture.lan.economy.ledger.player={uid:player.uid,delta:400,type:'grant',ts:1};
  fixture.lan.economy.catalog.choice.price=300;fixture.lan.economy.catalog.choice.stock=1;
  await databaseRequest('',{method:'PUT',data:fixture,owner:true});

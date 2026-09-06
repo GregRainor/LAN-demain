@@ -16,6 +16,7 @@
 
     <link rel="stylesheet" href="mobile.css?v=20260901-trade-workspace">
     <link rel="stylesheet" href="preparation.css">
+    <link rel="stylesheet" href="presentation.css">
 </head>
 
 <body>
@@ -53,6 +54,7 @@
                 </button>
                 <span class="m-live" id="m-phase" style="display:none"><span class="m-live__dot"></span><span
                         id="m-phase-label">En cours</span></span>
+                <button type="button" class="m-wallet-link" data-goto="boutique" aria-label="Ouvrir la boutique"><span id="m-wallet-compact">0 zł</span><span class="m-tab__dot" id="m-tab-shop" style="display:none">0</span></button>
                 <button class="m-iconbtn" id="m-btn-notifs" aria-label="Notifications">
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M18 9a6 6 0 1 0-12 0c0 6-2 7-2 7h16s-2-1-2-7z" />
@@ -78,6 +80,7 @@
                     <p class="m-editorial__kicker" id="m-editorial-kicker">Entre deux nuits</p>
                     <h1 class="m-editorial__title" id="m-editorial-title">La prochaine soirée se prépare.</h1>
                     <p class="m-editorial__copy" id="m-editorial-copy">Retrouvez ici le prochain chapitre de la LAN.</p>
+                    <div class="lan-hero-actions"><button class="m-editorial__action" id="m-editorial-action" type="button">Voir les jeux</button><button class="m-btn m-btn--quiet" id="m-editorial-defis" data-goto="defis" hidden>Relever un défi</button></div>
                 </section>
 
                 <button id="m-preparation" class="m-btn m-btn--quiet" type="button">✓ Préparer ma LAN</button>
@@ -126,7 +129,7 @@
                         <button class="m-section__link" data-goto="jeux">Tout voir</button>
                     </div>
                     <div id="m-podium"></div>
-                    <button class="m-editorial__action" id="m-editorial-action" type="button">Voir les jeux</button>
+
                 </div>
             </section>
 
@@ -378,7 +381,7 @@
                     </div>
                     <select class="m-input" id="m-role-user" aria-label="Joueur"></select>
                     <select class="m-input" id="m-role-type" aria-label="Rôle">
-                        <option value="player">Joueur</option>
+                        <option value="member">Joueur</option>
                         <option value="mixologist">Mixologue</option>
                         <option value="admin">Admin</option>
                     </select>
@@ -412,10 +415,11 @@
                     <input class="m-input" type="date" id="m-lan-date" data-schedule="lanDate">
                     <label class="m-label" for="m-lan-start-time">Heure de début</label>
                     <input class="m-input" type="time" id="m-lan-start-time" data-schedule="lanStartTime">
+<label>Fuseau de la LAN <input type="text" data-schedule="lanTimeZone" placeholder="Europe/Paris" list="lan-timezones"></label>
                     <label class="m-label" for="m-lan-end-date">Date de fin</label>
                     <input class="m-input" type="date" id="m-lan-end-date" data-schedule="lanEndDate">
                     <label class="m-label" for="m-lan-place">Lieu</label>
-                    <input class="m-input" id="m-lan-place" maxlength="200" placeholder="Ex : chez Greg, 12 rue des Pixels"
+                    <input class="m-input" id="m-lan-place" maxlength="200" placeholder="Ex : chez l’hôte, 12 rue des Pixels"
                         data-schedule="lanPlace">
                     <button class="m-btn m-btn--full" id="m-schedule-save">Annoncer la date</button>
                 </div>
@@ -437,9 +441,7 @@
                         aria-label="Nom de la prochaine LAN">
                     <button class="m-btn m-btn--danger m-btn--full" id="m-new-lan">Archiver et repartir de
                         zéro</button>
-                    <p class="m-card__meta">La soirée en cours part dans l'historique. Votes, événements,
-                        sondages, commandes, one-shots et bibliothèques sont effacés. La carte des kocktails est
-                        conservée, ainsi que les cartes à collectionner : une collection ne se réinitialise pas.</p>
+                    <p class="m-card__meta">La soirée en cours part dans l’historique. Votes, événements, sondages, commandes et one-shots sont remis à zéro. Les bibliothèques partagées, la carte des cocktails et les collections archivées sont conservées.</p>
                 </div>
             </section>
 
@@ -777,13 +779,13 @@
                 </svg>
                 <span class="m-tab__label">Jeux</span>
             </button>
-            <button class="m-tab" data-goto="boutique">
+            <button class="m-tab" data-goto="defis">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M4.5 8h15l-1.1 11.1A2 2 0 0 1 16.4 21H7.6a2 2 0 0 1-2-1.9z" />
                     <path d="M9 8V6.2a3 3 0 0 1 6 0V8" />
                 </svg>
-                <span class="m-tab__label">Boutique</span>
-                <span class="m-tab__dot" id="m-tab-shop" style="display:none">0</span>
+                <span class="m-tab__label">Défis</span>
+                <span class="m-tab__dot" id="m-tab-defis" style="display:none">0</span>
             </button>
             <button class="m-tab" data-goto="cartes">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -826,6 +828,7 @@
          rien. Trois temps — le paquet fermé, les cartes une à une de la plus
          commune à la plus rare, puis la planche complète. -->
     <div class="m-reveal" id="m-reveal" role="dialog" aria-modal="true" aria-label="Ouverture d'un booster">
+        <button type="button" class="lan-reveal-close" id="m-reveal-close" aria-label="Fermer l’ouverture">×</button>
         <div class="m-reveal__seal" id="m-reveal-seal"></div>
 
         <!-- 1. Le paquet scellé. On tranche la bande du haut d'un glissement
@@ -898,11 +901,25 @@
     <div id="m-toasts"></div>
 
     <script defer src="config.js"></script>
+    <script defer src="locale.js"></script>
+    <script defer src="time.js"></script>
+    <script defer src="features.js"></script>
     <script defer src="core.js?v=20260901-trade-workspace"></script>
+    <script defer src="api-client.js"></script>
+    <script defer src="services/session.js"></script>
+    <script defer src="services/catalogs.js"></script>
+    <script defer src="state/render.js"></script>
+    <script defer src="ui/rows.js"></script>
+    <script defer src="services/commands.js"></script>
+    <script defer src="services/presence.js"></script>
+    <script defer src="domain/notifications.js"></script>
+    <script defer src="services/history.js"></script>
     <script defer src="runtime.js"></script>
-    <script defer src="preparation.js"></script>
+    <script defer src="access.js"></script>
+    <script defer src="presentation.js"></script>
     <script defer src="sound.js"></script>
     <script defer src="mobile.js?v=20260901-trade-workspace"></script>
+<datalist id="lan-timezones"><option value="Europe/Paris"><option value="America/New_York"><option value="America/Los_Angeles"><option value="UTC"></datalist>
 </body>
 
 </html>

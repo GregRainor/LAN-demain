@@ -1,0 +1,4 @@
+'use strict';
+const fs=require('node:fs'),{replayErasures}=require('../server/privacy.cjs');
+async function main(){const [snapshotFile,registryFile,output]=process.argv.slice(2);if(!snapshotFile||!registryFile||!output||process.argv.length!==5)throw Error('Usage: node scripts/reapply-erasures.js protected-backup.json current-erasures.json protected-output.json');const snapshot=JSON.parse(fs.readFileSync(snapshotFile,'utf8')),registry=JSON.parse(fs.readFileSync(registryFile,'utf8'));const restored=await replayErasures(snapshot,registry);restored.lan||={};restored.lan.privacy={...(restored.lan.privacy||{}),erasures:registry};fs.writeFileSync(output,JSON.stringify(restored,null,2)+'\n',{flag:'wx',mode:0o600});console.log('Prepared a new protected restore copy with the current erasure register. Nothing uploaded.');}
+if(require.main===module)main().catch(error=>{console.error(error.message);process.exitCode=1;});
