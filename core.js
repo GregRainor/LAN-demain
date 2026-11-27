@@ -143,6 +143,10 @@ function saveBallotWithRevision(ref, options) {
 function newLanResetUpdates(newRoundId, newName) {
     const updates = {
         votes: null,
+        /* Bibliothèques Steam remises à zéro elles aussi : sinon le set recréé
+           sur la nouvelle LAN réintégrait tous les jeux de l'ancienne (ils
+           alimentent le pool via knownGames). Chaque LAN les réimporte. */
+        steamLibraries: null,
         events: null,
         'cocktails/oneshot': null,
         'cocktails/orders': null,
