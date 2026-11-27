@@ -712,6 +712,7 @@ function boot(user, { resume = false } = {}) {
         state.settingsReady = true;
         const previousRound = activeVoteRoundId(state.settings);
         state.settings = Object.assign({ isVotingOpen: false, isLanActive: false, lanFinished: false, lanName: 'LAN Demain', topGamesCount: 10 }, value || {});
+        applyMobileTcgTheme();
         state.scores = calculateScores(state.votes, state.settings);
         const nextRound = activeVoteRoundId(state.settings);
         if (previousRound !== nextRound) {
@@ -3234,6 +3235,19 @@ function sendNotification(targetUid, message, type = 'info') {
 function renderAdmin() {
     if (!state.isAdmin) return;
 
+    const themeSelect = $('m-admin-theme');
+    if (themeSelect) {
+        if (!themeSelect.options.length) {
+            TCG.THEMES.forEach(theme => {
+                const option = document.createElement('option');
+                option.value = theme.key;
+                option.textContent = theme.label;
+                themeSelect.appendChild(option);
+            });
+        }
+        themeSelect.value = siteTheme();
+    }
+
     /* Liste des joueurs : on préserve la sélection en cours, sinon chaque
        mise à jour temps réel remettrait le menu sur le premier nom. */
     const select = $('m-role-user');
@@ -3267,6 +3281,13 @@ function renderAdmin() {
 }
 
 $('m-ach-admin-user').addEventListener('change', renderMobileAchievementAdmin);
+
+$('m-admin-theme').addEventListener('change', () => {
+    const next = tcgNormalizeTheme($('m-admin-theme').value) || 'zima';
+    db.ref('lan/settings/theme').set(next)
+        .then(() => showToast('Thème du site pour tout le monde : ' + next, 'success'))
+        .catch(err => showToast(tcgWriteError(err), 'error'));
+});
 
 $('m-schedule-save').addEventListener('click', () => {
     const update = {};
@@ -4867,7 +4888,7 @@ function renderCartes() {
     if (currentScreen !== 'cartes') return;
 
     const view = selectedMobileTcgView(liveView.uid);
-    applyMobileTcgTheme(view);
+    applyMobileTcgTheme();
     renderMobileTcgSetSelector(liveView.uid);
     renderMobileTcgSetAdmin();
     const archived = view.archived === true;
@@ -5735,27 +5756,23 @@ const openRarities = new Set(['signature', 'showcase', 'epic', 'rare']);
 const expandedRarities = new Set();
 const M_TCG_GROUP_PAGE = 18;
 let mTcgCompact = false;
-/* Thème de l'écran Cartes. Le maître du jeu le choisit et il est stocké SUR
-   le set : il s'applique à tout le monde et suit le set dans les archives.
-   Sans set, on retombe sur le choix local persisté (clé partagée avec le
-   bureau). */
-let mTcgTheme = 'classic';
-function resolveMobileTcgTheme(view) {
+/* Thème du SITE entier : l'admin le choisit via lan/settings/theme (repli :
+   le thème posé sur le set, puis « zima » par défaut — on est en hiver).
+   Posé sur <body>, il habille tous les écrans, pas seulement Cartes. */
+function siteTheme() {
+    const fromSettings = tcgNormalizeTheme(state.settings && state.settings.theme);
+    if (fromSettings) return fromSettings;
+    const view = selectedMobileTcgView((state.user && state.user.uid) || '');
     const fromSet = view && view.set && tcgNormalizeTheme(view.set.theme);
     if (fromSet) return fromSet;
-    let pref = null;
-    try { pref = localStorage.getItem('lan-tcg-theme'); } catch (err) { /* stockage indisponible */ }
-    return tcgNormalizeTheme(pref) || 'classic';
+    return 'zima';
 }
-/* Le thème habille TOUTE la page, mais seulement tant que l'écran Cartes est
-   actif : le « mode » s'efface dès qu'on navigue ailleurs. */
-function syncMobileTcgPageTheme() {
-    if (currentScreen === 'cartes') document.body.setAttribute('data-tcg-theme', mTcgTheme);
-    else document.body.removeAttribute('data-tcg-theme');
-}
-function applyMobileTcgTheme(view) {
-    mTcgTheme = resolveMobileTcgTheme(view);
-    syncMobileTcgPageTheme();
+let mTcgTheme = 'zima';
+function applyMobileTcgTheme() {
+    mTcgTheme = siteTheme();
+    document.body.setAttribute('data-theme', mTcgTheme);
+    const adminSelect = $('m-admin-theme');
+    if (adminSelect) adminSelect.value = mTcgTheme;
     const density = $('m-density-btn');
     if (density) density.textContent = mTcgCompact ? 'Compact' : 'Confort';
     const collapse = $('m-collapse-btn');
@@ -5763,26 +5780,25 @@ function applyMobileTcgTheme(view) {
     const grid = $('m-set-grid');
     if (grid) grid.classList.toggle('m-cardgrid--compact', mTcgCompact);
 }
+function syncMobileTcgPageTheme() { applyMobileTcgTheme(); }
 
 $('m-theme-btn').addEventListener('click', () => {
-    const view = selectedMobileTcgView((state.user && state.user.uid) || '');
-    openSheet('Thème de la collection', body => {
+    openSheet('Thème du site', body => {
         const list = el('div', 'm-theme-list');
         TCG.THEMES.forEach(theme => {
             const btn = el('button', 'm-btn m-btn--full'
                 + (theme.key === mTcgTheme ? ' m-btn--solid' : ' m-btn--quiet'),
                 theme.label + (theme.key === mTcgTheme ? ' ✓' : ''));
             btn.addEventListener('click', () => {
-                const next = tcgNormalizeTheme(theme.key) || 'classic';
-                if (state.isGamemaster && view.set && view.set.id) {
-                    /* Le thème vit sur le set : tout le monde le reçoit en direct. */
-                    db.ref('lan/tcg/sets/' + view.set.id + '/theme').set(next)
-                        .then(() => showToast('Thème du set pour tout le monde : ' + next, 'success'))
+                const next = tcgNormalizeTheme(theme.key) || 'zima';
+                if (state.isAdmin) {
+                    /* Thème du SITE, dans lan/settings/theme : réappliqué en
+                       direct chez tout le monde via le watcher lan/settings. */
+                    db.ref('lan/settings/theme').set(next)
+                        .then(() => showToast('Thème du site pour tout le monde : ' + next, 'success'))
                         .catch(err => showToast(tcgWriteError(err), 'error'));
                 } else {
-                    mTcgTheme = next;
-                    try { localStorage.setItem('lan-tcg-theme', next); } catch (err) { /* stockage indisponible */ }
-                    applyMobileTcgTheme(view);
+                    showToast('Le thème du site se change dans l’écran Administration.', 'error');
                 }
                 closeSheet();
             });
