@@ -1051,7 +1051,8 @@ const TCG = {
        de la collection (Zima.jpg). */
     THEMES: [
         { key: 'classic', label: 'Classique (or)' },
-        { key: 'zima', label: '❄ Zima — hiver' }
+        { key: 'zima', label: '❄ Zima — hiver' },
+        { key: 'noel', label: '🎄 Noël — grand givre' }
     ],
 
     /* Quatorze cartes, comme un booster Riftbound. Le quatorzième emplacement
