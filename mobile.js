@@ -4792,6 +4792,7 @@ function cardNode(card, options) {
     const img = el('img', 'm-tcard__img');
     img.alt = '';
     img.loading = 'lazy';
+    img.decoding = 'async';
     cardArtFor(card, img);
     art.appendChild(img);
     if (card.foil) art.appendChild(el('span', 'm-tcard__foil'));
@@ -5713,6 +5714,13 @@ const openRarities = new Set(['signature', 'showcase', 'epic', 'rare']);
 
 function renderSetGrid(view) {
     const mount = $('m-set-grid');
+    /* Re-render seulement si quelque chose a changé : la grille entière ne se
+       reconstruit pas pour un repaint identique. */
+    const sig = JSON.stringify([view.set && view.set.id, view.cards.length,
+        view.applied ? view.applied.size : 0, setFilter, setSearch,
+        [...openRarities].sort().join(','), mobileTcgArchiveKey, view.archived === true]);
+    if (mount.childElementCount && mount.dataset.sig === sig) return;
+    mount.dataset.sig = sig;
     mount.innerHTML = '';
 
     if (!view.set) {

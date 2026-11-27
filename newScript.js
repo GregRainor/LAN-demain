@@ -405,7 +405,8 @@ document.addEventListener('DOMContentLoaded', () => {
         document.querySelectorAll('[data-live-only]').forEach(item => {
             const finishedCollection = phase === 'finished'
                 && item.dataset.desktopTarget === 'lan-tcg';
-            const itemUnlocked = liveUnlocked || finishedCollection;
+            const itemUnlocked = liveUnlocked || finishedCollection
+                || (item.dataset.desktopTarget === 'lan-tcg' && !!window.currentUserIsGamemaster);
             item.classList.toggle('is-locked', !itemUnlocked);
             item.disabled = !itemUnlocked;
             item.setAttribute('aria-disabled', String(!itemUnlocked));
@@ -539,6 +540,19 @@ document.addEventListener('DOMContentLoaded', () => {
         const votingProgramme = phase === 'voting' && targetId === 'lan-calendar';
         const adminPreview = phase !== 'active' && !votingProgramme && !!window.currentUserIsAdmin;
         const finishedCollection = phase === 'finished' && targetId === 'lan-tcg';
+        /* Le maître du jeu compose le set hors soirée aussi : la Collection lui
+           est ouverte en permanence, comme sur téléphone où l'écran Cartes
+           n'est jamais verrouillé. */
+        const gmSetPreview = targetId === 'lan-tcg' && phase !== 'active'
+            && !votingProgramme && !!window.currentUserIsGamemaster;
+        if (gmSetPreview) {
+            desktopAdminOverride = false;
+            desktopPreviewSubview = 'lan-tcg';
+            updateVotingUIState();
+            desktopRenderer.reveal();
+            renderCollection();
+            return;
+        }
         if (phase !== 'active' && !votingProgramme && !adminPreview && !finishedCollection) return;
         if (votingProgramme) desktopVotingDestination = 'events';
         desktopAdminOverride = false;
@@ -2123,7 +2137,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const finishedCollectionOpen = phase === 'finished'
             && desktopPreviewSubview === 'lan-tcg';
-        if (!window.currentUserIsAdmin && !finishedCollectionOpen) desktopPreviewSubview = '';
+        if (!window.currentUserIsAdmin && !finishedCollectionOpen
+            && !(desktopPreviewSubview === 'lan-tcg' && window.currentUserIsGamemaster)) desktopPreviewSubview = '';
 
         /* L'admin a ouvert un écran de la soirée alors qu'elle n'a pas
            commencé. On lui montre la vue de LAN active, ouverte sur cet
@@ -2132,7 +2147,8 @@ document.addEventListener('DOMContentLoaded', () => {
            hérité plutôt que d'appeler activateDesktopSubview(), qui
            rappellerait cette fonction. */
         if (desktopPreviewSubview && phase !== 'active'
-            && (window.currentUserIsAdmin || finishedCollectionOpen)) {
+            && (window.currentUserIsAdmin || finishedCollectionOpen
+                || (desktopPreviewSubview === 'lan-tcg' && window.currentUserIsGamemaster))) {
             if (viewLanActive) viewLanActive.style.display = 'block';
             const btnNotifPreview = document.getElementById('btn-notifications');
             if (btnNotifPreview) btnNotifPreview.style.display = 'grid';
@@ -9959,7 +9975,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // de tout le reste. Il reste invisible tant qu'aucun pointeur ne la touche.
         node.innerHTML = `
             <div class="tcard__art">
-                <img class="tcard__img" alt="" loading="lazy">
+                <img class="tcard__img" alt="" loading="lazy" decoding="async">
                 ${card.foil ? '<span class="tcard__foil"></span>' : ''}
             </div>
             <h4 class="tcard__name">${escapeHtml(card.name || card.gameKey)}</h4>
@@ -10236,6 +10252,12 @@ document.addEventListener('DOMContentLoaded', () => {
         if (debugRow) debugRow.style.display = isGm ? 'flex' : 'none';
         const badge = document.getElementById('tcg-gm-tools-badge');
         if (badge) badge.textContent = (isGm && !view.set) ? '!' : '';
+        // Pas de set et le MJ est là : on ouvre le tiroir une seule fois, pour
+        // que « Créer le set » soit sous les yeux sans clic supplémentaire.
+        if (tools && isGm && !view.set && !tools.dataset.autoOpened) {
+            tools.open = true;
+            tools.dataset.autoOpened = '1';
+        }
         if (!isGm) return;
 
         /* Aperçu honnête : les jeux votés comptent aussi, même sans appId
@@ -10884,6 +10906,15 @@ document.addEventListener('DOMContentLoaded', () => {
         const filters = document.getElementById('tcg-filters');
         const mount = document.getElementById('tcg-set-grid');
         if (!mount) return;
+
+        /* Plusieurs centaines de cartes ne se reconstruisent pas pour un
+           re-render identique : on saute si set, collection, filtres, recherche
+           et tiroirs ouverts n'ont pas changé depuis le dernier dessin. */
+        const sig = JSON.stringify([view.set && view.set.id, view.cards.length,
+            view.applied ? view.applied.size : 0, tcgFilter, tcgSearch,
+            [...openRarities].sort().join(','), tcgArchiveKey, view.archived === true]);
+        if (mount.childElementCount && mount.dataset.sig === sig) return;
+        mount.dataset.sig = sig;
 
         filters.innerHTML = '';
         TCG_FILTERS.forEach(filter => {
