@@ -1190,7 +1190,7 @@ button[data-goto]:disabled { cursor: not-allowed; }
 .m-setband__milestone { margin: 6px 0 0; font-size: 0.8rem; color: var(--gold); }
 /* L'artwork étant en fond de page, la couche dédiée du bandeau reste à 0 ;
    seul le voile sombre (::after) reste, pour la lisibilité. */
-body[data-theme="zima"] .m-setband::after { opacity: 1; }
+body:is([data-theme="zima"], [data-theme="noel"]) .m-setband::after { opacity: 1; }
 .m-cardgrid--compact { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .m-tcg-more { margin-top: 10px; }
 .m-theme-list { display: flex; flex-direction: column; gap: 10px; }
@@ -1198,7 +1198,7 @@ body[data-theme="zima"] .m-setband::after { opacity: 1; }
 /* Mode « Zima » : data-theme sur <body>, choisi par l'admin (lan/settings) ;
    il habille toute la DA mobile : bleu glacier, fond compris, neige plein
    écran. L'artwork Zima est en fond de page, fixe (pas de drift). */
-body[data-theme="zima"] {
+body:is([data-theme="zima"], [data-theme="noel"]) {
     --gold: #a9d6f5;
     --gold-a08: rgba(169, 214, 245, .08);
     --gold-a15: rgba(169, 214, 245, .15);
@@ -1214,8 +1214,8 @@ body[data-theme="zima"] {
 }
 
 /* Neige plein écran en mode TCG zima (couche fixe, sous les feuilles). */
-body[data-theme="zima"]::before,
-body[data-theme="zima"]::after {
+body:is([data-theme="zima"], [data-theme="noel"])::before,
+body:is([data-theme="zima"], [data-theme="noel"])::after {
     content: "";
     position: fixed;
     inset: 0;
@@ -1229,7 +1229,7 @@ body[data-theme="zima"]::after {
     background-size: 240px 260px;
     animation: tcg-snow-page 12s linear infinite;
 }
-body[data-theme="zima"]::after {
+body:is([data-theme="zima"], [data-theme="noel"])::after {
     background-size: 340px 360px;
     animation: tcg-snow-page-b 19s linear infinite, tcg-glint 3.2s ease-in-out infinite;
     animation-delay: -8s, 0s;
@@ -1255,7 +1255,7 @@ body[data-theme="zima"]::after {
     opacity: 0;
     transition: opacity 0.6s ease;
 }
-body[data-theme="zima"] .m-setband .m-setband__snow { opacity: 1; }
+body:is([data-theme="zima"], [data-theme="noel"]) .m-setband .m-setband__snow { opacity: 1; }
 .m-setband__snow::before,
 .m-setband__snow::after {
     content: "";
@@ -1285,63 +1285,103 @@ body[data-theme="zima"] .m-setband .m-setband__snow { opacity: 1; }
     to { opacity: 1; transform: none; }
 }
 
-/* --- Effets givrés du thème Zima (mobile) ------------------------------- */
+/* --- Effets givrés des thèmes hiver (mobile) ----------------------------- */
 
-/* Guirlande de lumières en haut de l'écran. */
-.xmas-lights {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 5px;
-    z-index: 45;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity .6s ease;
-    background-image:
-        radial-gradient(circle 2.5px at 20px 50%, rgba(255, 107, 107, .95), transparent 70%),
-        radial-gradient(circle 2.5px at 60px 50%, rgba(255, 209, 102, .95), transparent 70%),
-        radial-gradient(circle 2.5px at 100px 50%, rgba(110, 231, 183, .95), transparent 70%),
-        radial-gradient(circle 2.5px at 140px 50%, rgba(169, 214, 245, .95), transparent 70%);
-    background-size: 160px 5px;
-    background-repeat: repeat-x;
-    filter: drop-shadow(0 2px 6px rgba(169, 214, 245, .35));
-}
-body[data-theme="zima"] .xmas-lights {
-    opacity: 1;
-    animation: xmas-chase 2.8s linear infinite;
-}
-@keyframes xmas-chase { to { background-position: 160px 0; } }
+/* L'artwork revient en couche dédiée sur le bandeau du set (page TCG). */
+body:is([data-theme="zima"], [data-theme="noel"]) .m-setband::before { opacity: 0.85; }
 
 /* Verre givré sur les sections et champs (flou statique, jamais animé). */
-body[data-theme="zima"] .m-section {
+body:is([data-theme="zima"], [data-theme="noel"]) .m-section {
     background: rgba(13, 20, 34, .5);
     border-color: rgba(169, 214, 245, .25);
     backdrop-filter: blur(8px) saturate(1.15);
     -webkit-backdrop-filter: blur(8px) saturate(1.15);
 }
-body[data-theme="zima"] .m-input {
+body:is([data-theme="zima"], [data-theme="noel"]) .m-input {
     background: rgba(13, 20, 34, .6);
     border-color: rgba(169, 214, 245, .3);
 }
 
 /* Halo de glace sur les boutons principaux. */
-body[data-theme="zima"] .m-btn--solid {
+body:is([data-theme="zima"], [data-theme="noel"]) .m-btn--solid {
     box-shadow: 0 0 14px rgba(169, 214, 245, .22);
 }
 
 /* Congère de neige en bas du bandeau du set. */
-body[data-theme="zima"] .m-setband .m-setband__snow {
+body:is([data-theme="zima"], [data-theme="noel"]) .m-setband .m-setband__snow {
     background: linear-gradient(180deg, transparent 60%, rgba(226, 240, 255, .22) 100%);
 }
 
+/* --- Thème « Noël — grand givre » (mobile) ------------------------------ */
+
+/* Fond plus froid, coins givrés, vignette forte. */
+body[data-theme="noel"] {
+    background:
+        radial-gradient(80% 55% at 12% 0%, rgba(226, 240, 255, .12), transparent 60%),
+        radial-gradient(80% 55% at 88% 0%, rgba(226, 240, 255, .12), transparent 60%),
+        radial-gradient(130% 100% at 50% 0%, transparent 42%, rgba(205, 228, 250, .13) 100%),
+        linear-gradient(180deg, rgba(7, 11, 22, .72) 0%, rgba(7, 11, 22, .9) 45%, rgba(5, 8, 16, .97) 100%),
+        url("Zima.jpg") center top / cover no-repeat fixed,
+        radial-gradient(circle at 50% 0%, #14213a 0%, #070a13 100%);
+}
+
+/* Aurore boréale en haut de l'écran (derrière le contenu). */
+.noel-aurora {
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: 40vh;
+    z-index: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .8s ease;
+    background: linear-gradient(100deg,
+        transparent 12%, rgba(64, 224, 190, .10) 28%,
+        rgba(120, 150, 255, .13) 50%, rgba(196, 120, 255, .10) 72%, transparent 88%);
+    background-size: 300% 100%;
+}
+body[data-theme="noel"] .noel-aurora {
+    opacity: 1;
+    animation: aurora-drift 26s ease-in-out infinite alternate;
+}
+@keyframes aurora-drift {
+    from { background-position: 0% 0; }
+    to { background-position: 100% 0; }
+}
+
+/* Neige plus dense et plus scintillante. */
+body[data-theme="noel"]::before {
+    background-size: 170px 190px;
+    animation: tcg-snow-noel 8s linear infinite, tcg-glint 2.6s ease-in-out infinite;
+}
+body[data-theme="noel"]::after {
+    background-size: 260px 290px;
+    animation: tcg-snow-noel-b 14s linear infinite, tcg-glint 3.4s ease-in-out infinite .9s;
+}
+@keyframes tcg-snow-noel { to { background-position: 170px 190px; } }
+@keyframes tcg-snow-noel-b { to { background-position: 260px 290px; } }
+
+/* Verre plus givré sur les sections. */
+body[data-theme="noel"] .m-section {
+    background: rgba(11, 18, 32, .58);
+    border-color: rgba(190, 224, 250, .38);
+    backdrop-filter: blur(12px) saturate(1.25);
+    -webkit-backdrop-filter: blur(12px) saturate(1.25);
+}
+
+/* Touche chaude de Noël sur la barre de progression du set. */
+body[data-theme="noel"] .m-setband__fill {
+    background: linear-gradient(90deg, #a9d6f5, #ffd1dc);
+}
+
 @media (prefers-reduced-motion: reduce) {
-    body[data-theme="zima"]::before,
-    body[data-theme="zima"]::after,
+    body:is([data-theme="zima"], [data-theme="noel"])::before,
+    body:is([data-theme="zima"], [data-theme="noel"])::after,
+    body[data-theme="noel"]::before,
+    body[data-theme="noel"]::after,
     .m-setband__snow::before,
     .m-setband__snow::after,
     #m-set-grid,
-    .xmas-lights { animation: none; }
+    .noel-aurora { animation: none; }
 }
 
 /* Un booster ne ressemble pas à un article de boutique : il est fermé. */

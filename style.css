@@ -5975,7 +5975,7 @@ select.luxury-input option:disabled {
    data-theme est posé sur <body> par l'admin (lan/settings/theme) : toute
    la DA passe en bleu glacier (fond compris) et une neige tombe sur toute la
    page. L'artwork Zima en fond du hero, lui, reste FIXE (pas de drift). */
-body[data-theme="zima"] {
+body:is([data-theme="zima"], [data-theme="noel"]) {
     --accent-color: #a9d6f5;
     --accent-glow: rgba(169, 214, 245, 0.45);
     --accent-a05: rgba(169, 214, 245, 0.05);
@@ -6000,8 +6000,8 @@ body[data-theme="zima"] {
 
 /* Neige plein écran en mode TCG zima : deux couches fixes, au-dessus du
    contenu, sous les modales, sans aucune interaction. */
-body[data-theme="zima"]::before,
-body[data-theme="zima"]::after {
+body:is([data-theme="zima"], [data-theme="noel"])::before,
+body:is([data-theme="zima"], [data-theme="noel"])::after {
     content: "";
     position: fixed;
     inset: 0;
@@ -6015,7 +6015,7 @@ body[data-theme="zima"]::after {
     background-size: 240px 260px;
     animation: tcg-snow-page 12s linear infinite;
 }
-body[data-theme="zima"]::after {
+body:is([data-theme="zima"], [data-theme="noel"])::after {
     background-size: 340px 360px;
     animation: tcg-snow-page-b 19s linear infinite, tcg-glint 3.2s ease-in-out infinite;
     animation-delay: -8s, 0s;
@@ -6050,7 +6050,7 @@ body[data-theme="zima"]::after {
     opacity: 0;
     transition: opacity 0.6s ease;
 }
-body[data-theme="zima"] .tcg-hero__snow { opacity: 1; }
+body:is([data-theme="zima"], [data-theme="noel"]) .tcg-hero__snow { opacity: 1; }
 .tcg-hero__snow::before,
 .tcg-hero__snow::after {
     content: "";
@@ -6082,43 +6082,21 @@ body[data-theme="zima"] .tcg-hero__snow { opacity: 1; }
     to { opacity: 1; transform: none; }
 }
 
-/* --- Effets givrés du thème Zima (site entier) --------------------------- */
+/* --- Effets givrés des thèmes hiver (site entier) ----------------------- */
 
-/* Guirlande de lumières en haut de l'écran : points colorés en chasse. */
-.xmas-lights {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 5px;
-    z-index: 45;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 0.6s ease;
-    background-image:
-        radial-gradient(circle 2.5px at 20px 50%, rgba(255, 107, 107, 0.95), transparent 70%),
-        radial-gradient(circle 2.5px at 60px 50%, rgba(255, 209, 102, 0.95), transparent 70%),
-        radial-gradient(circle 2.5px at 100px 50%, rgba(110, 231, 183, 0.95), transparent 70%),
-        radial-gradient(circle 2.5px at 140px 50%, rgba(169, 214, 245, 0.95), transparent 70%);
-    background-size: 160px 5px;
-    background-repeat: repeat-x;
-    filter: drop-shadow(0 2px 6px rgba(169, 214, 245, 0.35));
-}
-body[data-theme="zima"] .xmas-lights {
-    opacity: 1;
-    animation: xmas-chase 2.8s linear infinite;
-}
-@keyframes xmas-chase { to { background-position: 160px 0; } }
+/* L'artwork revient en couche dédiée sur la page TCG (crop net par-dessus le
+   fond de page) : hero desktop + bandeau mobile. */
+body:is([data-theme="zima"], [data-theme="noel"]) .tcg-hero__art { opacity: 0.9; }
 
 /* Verre givré sur les panneaux et champs : flou STATIQUE (animer un
    backdrop-filter est trop coûteux),bord glace, fond translucide. */
-body[data-theme="zima"] .luxury-panel {
+body:is([data-theme="zima"], [data-theme="noel"]) .luxury-panel {
     background: rgba(13, 20, 34, 0.55);
     border-color: rgba(169, 214, 245, 0.28);
     backdrop-filter: blur(10px) saturate(1.2);
     -webkit-backdrop-filter: blur(10px) saturate(1.2);
 }
-body[data-theme="zima"] .luxury-input {
+body:is([data-theme="zima"], [data-theme="noel"]) .luxury-input {
     background: rgba(13, 20, 34, 0.6);
     border-color: rgba(169, 214, 245, 0.3);
     backdrop-filter: blur(6px);
@@ -6126,16 +6104,16 @@ body[data-theme="zima"] .luxury-input {
 }
 
 /* Halo de glace sur les boutons et au survol des cartes. */
-body[data-theme="zima"] .gold-btn {
+body:is([data-theme="zima"], [data-theme="noel"]) .gold-btn {
     box-shadow: 0 0 16px rgba(169, 214, 245, 0.25);
 }
-body[data-theme="zima"] #tcg-set-grid .tcard:hover {
+body:is([data-theme="zima"], [data-theme="noel"]) #tcg-set-grid .tcard:hover {
     box-shadow: 0 0 18px rgba(169, 214, 245, 0.35), 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 
 /* Bordure de givre animée sur le hero TCG (dégradé tournant, cheap : on
    n'anime que background-position) + congère de neige en bas du hero. */
-body[data-theme="zima"] .tcg-hero {
+body:is([data-theme="zima"], [data-theme="noel"]) .tcg-hero {
     border: 1px solid transparent;
     background:
         linear-gradient(rgba(13, 20, 34, 0.66), rgba(13, 20, 34, 0.66)) padding-box,
@@ -6145,7 +6123,7 @@ body[data-theme="zima"] .tcg-hero {
             rgba(169, 214, 245, 0.65)) border-box;
     background-size: auto, 300% 300%;
 }
-body[data-theme="zima"] #lan-tcg.active .tcg-hero {
+body:is([data-theme="zima"], [data-theme="noel"]) #lan-tcg.active .tcg-hero {
     animation:
         tcg-hero-in 480ms cubic-bezier(0.22, 0.8, 0.24, 1) both,
         tcg-frost-border 9s ease-in-out infinite;
@@ -6154,7 +6132,7 @@ body[data-theme="zima"] #lan-tcg.active .tcg-hero {
     0%, 100% { background-position: 0 0, 0% 50%; }
     50% { background-position: 0 0, 100% 50%; }
 }
-body[data-theme="zima"] .tcg-hero::after {
+body:is([data-theme="zima"], [data-theme="noel"]) .tcg-hero::after {
     content: "";
     position: absolute;
     left: 0;
@@ -6167,15 +6145,94 @@ body[data-theme="zima"] .tcg-hero::after {
     border-radius: 0 0 12px 12px;
 }
 
+/* --- Thème « Noël — grand givre » : hiver poussé au maximum ------------- */
+
+/* Fond plus sombre et plus froid, coins de l'écran givrés, vignette forte. */
+body[data-theme="noel"] {
+    background:
+        radial-gradient(80% 55% at 12% 0%, rgba(226, 240, 255, 0.12), transparent 60%),
+        radial-gradient(80% 55% at 88% 0%, rgba(226, 240, 255, 0.12), transparent 60%),
+        radial-gradient(130% 100% at 50% 0%, transparent 42%, rgba(205, 228, 250, 0.13) 100%),
+        linear-gradient(180deg, rgba(7, 11, 22, 0.72) 0%, rgba(7, 11, 22, 0.9) 45%, rgba(5, 8, 16, 0.97) 100%),
+        url("Zima.jpg") center top / cover no-repeat fixed,
+        radial-gradient(circle at 50% 0%, #14213a 0%, #070a13 100%);
+}
+
+/* Aurore boréale : bandeau de couleurs froides qui dérive lentement en haut
+   de page (uniquement en thème Noël, derrière le contenu). */
+.noel-aurora {
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: 46vh;
+    z-index: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.8s ease;
+    background: linear-gradient(100deg,
+        transparent 12%, rgba(64, 224, 190, 0.10) 28%,
+        rgba(120, 150, 255, 0.13) 50%, rgba(196, 120, 255, 0.10) 72%, transparent 88%);
+    background-size: 300% 100%;
+}
+body[data-theme="noel"] .noel-aurora {
+    opacity: 1;
+    animation: aurora-drift 26s ease-in-out infinite alternate;
+}
+@keyframes aurora-drift {
+    from { background-position: 0% 0; }
+    to { background-position: 100% 0; }
+}
+
+/* Neige plus dense et plus scintillante en thème Noël. */
+body[data-theme="noel"]::before {
+    background-size: 170px 190px;
+    animation: tcg-snow-noel 8s linear infinite, tcg-glint 2.6s ease-in-out infinite;
+}
+body[data-theme="noel"]::after {
+    background-size: 260px 290px;
+    animation: tcg-snow-noel-b 14s linear infinite, tcg-glint 3.4s ease-in-out infinite 0.9s;
+}
+@keyframes tcg-snow-noel { to { background-position: 170px 190px; } }
+@keyframes tcg-snow-noel-b { to { background-position: 260px 290px; } }
+
+/* Verre encore plus givré sur les panneaux. */
+body[data-theme="noel"] .luxury-panel {
+    background: rgba(11, 18, 32, 0.6);
+    border-color: rgba(190, 224, 250, 0.4);
+    backdrop-filter: blur(14px) saturate(1.3);
+    -webkit-backdrop-filter: blur(14px) saturate(1.3);
+}
+
+/* Stalactites de glace au bord supérieur du hero TCG. */
+body[data-theme="noel"] .tcg-hero::before {
+    content: "";
+    position: absolute;
+    top: -1px;
+    left: 0;
+    right: 0;
+    height: 18px;
+    z-index: 1;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgba(226, 240, 255, 0.6), rgba(226, 240, 255, 0.12));
+    clip-path: polygon(0% 0%, 100% 0%, 100% 30%, 97.5% 100%, 95% 30%, 92.5% 100%, 90% 30%, 87.5% 100%, 85% 30%, 82.5% 100%, 80% 30%, 77.5% 100%, 75% 30%, 72.5% 100%, 70% 30%, 67.5% 100%, 65% 30%, 62.5% 100%, 60% 30%, 57.5% 100%, 55% 30%, 52.5% 100%, 50% 30%, 47.5% 100%, 45% 30%, 42.5% 100%, 40% 30%, 37.5% 100%, 35% 30%, 32.5% 100%, 30% 30%, 27.5% 100%, 25% 30%, 22.5% 100%, 20% 30%, 17.5% 100%, 15% 30%, 12.5% 100%, 10% 30%, 7.5% 100%, 5% 30%, 2.5% 100%, 0% 30%);
+}
+
+/* Touche chaude de Noël, discrète : la barre de progression du set passe du
+   glacier au rose glacé. */
+body[data-theme="noel"] .set-banner__bar > span {
+    background: linear-gradient(90deg, #a9d6f5, #ffd1dc);
+}
+
 @media (prefers-reduced-motion: reduce) {
-    body[data-theme="zima"]::before,
-    body[data-theme="zima"]::after,
+    body:is([data-theme="zima"], [data-theme="noel"])::before,
+    body:is([data-theme="zima"], [data-theme="noel"])::after,
+    body[data-theme="noel"]::before,
+    body[data-theme="noel"]::after,
     .tcg-hero__snow::before,
     .tcg-hero__snow::after,
     #tcg-set-grid,
     #lan-tcg.active .tcg-hero,
-    body[data-theme="zima"] #lan-tcg.active .tcg-hero,
-    .xmas-lights { animation: none; }
+    body:is([data-theme="zima"], [data-theme="noel"]) #lan-tcg.active .tcg-hero,
+    .noel-aurora { animation: none; }
 }
 
 /* La Signature dans la révélation : l'illustration a été dessinée pour cette
