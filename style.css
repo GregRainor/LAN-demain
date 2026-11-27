@@ -5990,8 +5990,9 @@ body[data-theme="zima"] {
     --gold-a30: rgba(169, 214, 245, 0.3);
     --gold-a50: rgba(169, 214, 245, 0.5);
     /* L'artwork Zima habille TOUTE la page, en fond fixe, sous un voile sombre
-       pour garder le texte lisible. */
+       pour garder le texte lisible. Une vignette de givre poudré borde l'écran. */
     background:
+        radial-gradient(130% 100% at 50% 0%, transparent 55%, rgba(205, 228, 250, 0.07) 100%),
         linear-gradient(180deg, rgba(9, 13, 23, 0.62) 0%, rgba(9, 13, 23, 0.86) 40%, rgba(7, 10, 18, 0.95) 100%),
         url("Zima.jpg") center top / cover no-repeat fixed,
         radial-gradient(circle at 50% 0%, #17253d 0%, #090d17 100%);
@@ -6016,9 +6017,15 @@ body[data-theme="zima"]::after {
 }
 body[data-theme="zima"]::after {
     background-size: 340px 360px;
-    animation: tcg-snow-page-b 19s linear infinite;
-    animation-delay: -8s;
+    animation: tcg-snow-page-b 19s linear infinite, tcg-glint 3.2s ease-in-out infinite;
+    animation-delay: -8s, 0s;
     opacity: 0.6;
+}
+/* Scintillement : la couche de neige lointaine pulse doucement, comme des
+   paillettes de glace dans l'air. */
+@keyframes tcg-glint {
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 0.2; }
 }
 @keyframes tcg-snow-page { to { background-position: 240px 260px; } }
 @keyframes tcg-snow-page-b { to { background-position: 340px 360px; } }
@@ -6075,13 +6082,100 @@ body[data-theme="zima"] .tcg-hero__snow { opacity: 1; }
     to { opacity: 1; transform: none; }
 }
 
+/* --- Effets givrés du thème Zima (site entier) --------------------------- */
+
+/* Guirlande de lumières en haut de l'écran : points colorés en chasse. */
+.xmas-lights {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 5px;
+    z-index: 45;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.6s ease;
+    background-image:
+        radial-gradient(circle 2.5px at 20px 50%, rgba(255, 107, 107, 0.95), transparent 70%),
+        radial-gradient(circle 2.5px at 60px 50%, rgba(255, 209, 102, 0.95), transparent 70%),
+        radial-gradient(circle 2.5px at 100px 50%, rgba(110, 231, 183, 0.95), transparent 70%),
+        radial-gradient(circle 2.5px at 140px 50%, rgba(169, 214, 245, 0.95), transparent 70%);
+    background-size: 160px 5px;
+    background-repeat: repeat-x;
+    filter: drop-shadow(0 2px 6px rgba(169, 214, 245, 0.35));
+}
+body[data-theme="zima"] .xmas-lights {
+    opacity: 1;
+    animation: xmas-chase 2.8s linear infinite;
+}
+@keyframes xmas-chase { to { background-position: 160px 0; } }
+
+/* Verre givré sur les panneaux et champs : flou STATIQUE (animer un
+   backdrop-filter est trop coûteux),bord glace, fond translucide. */
+body[data-theme="zima"] .luxury-panel {
+    background: rgba(13, 20, 34, 0.55);
+    border-color: rgba(169, 214, 245, 0.28);
+    backdrop-filter: blur(10px) saturate(1.2);
+    -webkit-backdrop-filter: blur(10px) saturate(1.2);
+}
+body[data-theme="zima"] .luxury-input {
+    background: rgba(13, 20, 34, 0.6);
+    border-color: rgba(169, 214, 245, 0.3);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+}
+
+/* Halo de glace sur les boutons et au survol des cartes. */
+body[data-theme="zima"] .gold-btn {
+    box-shadow: 0 0 16px rgba(169, 214, 245, 0.25);
+}
+body[data-theme="zima"] #tcg-set-grid .tcard:hover {
+    box-shadow: 0 0 18px rgba(169, 214, 245, 0.35), 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+/* Bordure de givre animée sur le hero TCG (dégradé tournant, cheap : on
+   n'anime que background-position) + congère de neige en bas du hero. */
+body[data-theme="zima"] .tcg-hero {
+    border: 1px solid transparent;
+    background:
+        linear-gradient(rgba(13, 20, 34, 0.66), rgba(13, 20, 34, 0.66)) padding-box,
+        linear-gradient(120deg,
+            rgba(169, 214, 245, 0.65), rgba(255, 255, 255, 0.12) 25%,
+            rgba(169, 214, 245, 0.4) 50%, rgba(255, 255, 255, 0.12) 75%,
+            rgba(169, 214, 245, 0.65)) border-box;
+    background-size: auto, 300% 300%;
+}
+body[data-theme="zima"] #lan-tcg.active .tcg-hero {
+    animation:
+        tcg-hero-in 480ms cubic-bezier(0.22, 0.8, 0.24, 1) both,
+        tcg-frost-border 9s ease-in-out infinite;
+}
+@keyframes tcg-frost-border {
+    0%, 100% { background-position: 0 0, 0% 50%; }
+    50% { background-position: 0 0, 100% 50%; }
+}
+body[data-theme="zima"] .tcg-hero::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 30px;
+    z-index: 1;
+    pointer-events: none;
+    background: linear-gradient(180deg, transparent, rgba(226, 240, 255, 0.3));
+    border-radius: 0 0 12px 12px;
+}
+
 @media (prefers-reduced-motion: reduce) {
     body[data-theme="zima"]::before,
     body[data-theme="zima"]::after,
     .tcg-hero__snow::before,
     .tcg-hero__snow::after,
     #tcg-set-grid,
-    #lan-tcg.active .tcg-hero { animation: none; }
+    #lan-tcg.active .tcg-hero,
+    body[data-theme="zima"] #lan-tcg.active .tcg-hero,
+    .xmas-lights { animation: none; }
 }
 
 /* La Signature dans la révélation : l'illustration a été dessinée pour cette
