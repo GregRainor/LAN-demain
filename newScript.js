@@ -10268,13 +10268,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const previewArt = Object.fromEntries((gmScores || []).map(game => [cardKey(game.name), 1]));
         const pool = Object.keys(buildCardSet(gmScores, Object.assign({}, setPool(), { appIds: previewArt }))).length;
         const state = document.getElementById('tcg-mint-state');
+        const votedCount = (gmScores || []).filter(game => game && Number(game.score) > 0).length;
         if (!view.set) {
             state.textContent = pool
-                ? `Aucun set. ${pool} jeux connus (votes + bibliothèques Steam) attendent de devenir des cartes.`
+                ? `Aucun set. ${pool} jeux connus (${votedCount} votés cette ronde, le reste vient des bibliothèques Steam) attendent de devenir des cartes.`
                 : 'Aucun set, et aucun jeu connu pour en composer un.';
         } else {
             state.textContent = `Set en cours : « ${view.set.name} », ${Object.keys(view.setCards).length} cartes. `
-                + `${pool} jeux connus aujourd'hui.`;
+                + `${pool} jeux connus aujourd'hui (${votedCount} votés cette ronde, le reste des bibliothèques Steam).`;
         }
         /* Le set existe déjà : le bouton principal disparaît au profit d'un
            second, explicite. Recréer sans le vouloir repartirait sur un set
@@ -10417,7 +10418,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const ok = await askConfirm(
             force
-                ? `Recomposer le set : environ ${preview} cartes. Tout repart de zéro — les anciens sets, les boosters et les échanges sont EFFACÉS`
+                ? `Recomposer le set : environ ${preview} cartes (votes de cette ronde + bibliothèques Steam). Tout repart de zéro — les anciens sets, les boosters et les échanges sont EFFACÉS`
                   + (doomedCards
                       ? `, soit ${doomedCards} carte${doomedCards > 1 ? 's' : ''} dans ${doomedPacks} booster${doomedPacks > 1 ? 's' : ''}, pour tout le monde.`
                       : '.')
