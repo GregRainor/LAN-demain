@@ -5908,7 +5908,7 @@ select.luxury-input option:disabled {
     inset: 0;
     background: linear-gradient(180deg, rgba(9, 10, 16, 0.45), rgba(9, 10, 16, 0.92));
 }
-#lan-tcg[data-tcg-theme="zima"] .tcg-hero__art { opacity: 0.9; }
+body[data-tcg-theme="zima"] .tcg-hero__art { opacity: 0.9; }
 .tcg-hero__inner {
     position: relative;
     z-index: 2;
@@ -5970,8 +5970,11 @@ select.luxury-input option:disabled {
 /* Bouton « voir les N restantes » en fin de groupe de rareté. */
 .tcg-more { display: table; margin: var(--space-2) auto var(--space-4); }
 
-/* --- Thème « Zima » : variante hivernale de la DA, artwork de la collection */
-#lan-tcg[data-tcg-theme="zima"] {
+/* --- Mode TCG « Zima » : le thème habille TOUTE la page -------------------
+   data-tcg-theme est posé sur <body> tant que l'onglet TCG est actif : toute
+   la DA passe en bleu glacier (fond compris) et une neige tombe sur toute la
+   page. L'artwork Zima en fond du hero, lui, reste FIXE (pas de drift). */
+body[data-tcg-theme="zima"] {
     --accent-color: #a9d6f5;
     --accent-glow: rgba(169, 214, 245, 0.45);
     --accent-a05: rgba(169, 214, 245, 0.05);
@@ -5980,19 +5983,49 @@ select.luxury-input option:disabled {
     --accent-a25: rgba(169, 214, 245, 0.25);
     --accent-a40: rgba(169, 214, 245, 0.4);
     --accent-a60: rgba(169, 214, 245, 0.6);
+    --gold: #a9d6f5;
+    --gold-a08: rgba(169, 214, 245, 0.08);
+    --gold-a15: rgba(169, 214, 245, 0.15);
+    --gold-a30: rgba(169, 214, 245, 0.3);
+    --gold-a50: rgba(169, 214, 245, 0.5);
     --tcg-art: url("Zima.jpg");
+    background: radial-gradient(circle at 50% 0%, #17253d 0%, #090d17 100%);
+}
+
+/* Neige plein écran en mode TCG zima : deux couches fixes, au-dessus du
+   contenu, sous les modales, sans aucune interaction. */
+body[data-tcg-theme="zima"]::before,
+body[data-tcg-theme="zima"]::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    pointer-events: none;
+    background-image:
+        radial-gradient(2px 2px at 30px 40px, rgba(255, 255, 255, 0.85), transparent 65%),
+        radial-gradient(1.5px 1.5px at 90px 110px, rgba(255, 255, 255, 0.6), transparent 65%),
+        radial-gradient(2.5px 2.5px at 160px 70px, rgba(255, 255, 255, 0.75), transparent 65%),
+        radial-gradient(1px 1px at 210px 160px, rgba(255, 255, 255, 0.55), transparent 65%);
+    background-size: 240px 260px;
+    animation: tcg-snow-page 12s linear infinite;
+}
+body[data-tcg-theme="zima"]::after {
+    background-size: 340px 360px;
+    animation: tcg-snow-page-b 19s linear infinite;
+    animation-delay: -8s;
+    opacity: 0.6;
+}
+@keyframes tcg-snow-page { to { background-position: 240px 260px; } }
+@keyframes tcg-snow-page-b { to { background-position: 340px 360px; } }
+
+/* Entrée en « mode TCG » : le hero monte à chaque activation de l'onglet. */
+#lan-tcg.active .tcg-hero { animation: tcg-hero-in 480ms cubic-bezier(0.22, 0.8, 0.24, 1) both; }
+@keyframes tcg-hero-in {
+    from { opacity: 0; transform: translateY(14px) scale(0.99); }
+    to { opacity: 1; transform: none; }
 }
 
 /* --- Animations du hero Collection, dans la DA du site ------------------- */
-
-/* L'artwork dérive lentement (Ken Burns) quand le thème l'affiche. */
-#lan-tcg[data-tcg-theme="zima"] .tcg-hero__art {
-    animation: tcg-art-drift 26s ease-in-out infinite alternate;
-}
-@keyframes tcg-art-drift {
-    from { transform: scale(1); }
-    to { transform: scale(1.08); }
-}
 
 /* Chute de neige en CSS pur : deux couches de flocons, au-dessus de
    l'artwork et sous le contenu. Boucle parfaitement carrée (une tuile). */
@@ -6005,7 +6038,7 @@ select.luxury-input option:disabled {
     opacity: 0;
     transition: opacity 0.6s ease;
 }
-#lan-tcg[data-tcg-theme="zima"] .tcg-hero__snow { opacity: 1; }
+body[data-tcg-theme="zima"] .tcg-hero__snow { opacity: 1; }
 .tcg-hero__snow::before,
 .tcg-hero__snow::after {
     content: "";
@@ -6038,10 +6071,12 @@ select.luxury-input option:disabled {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    #lan-tcg[data-tcg-theme="zima"] .tcg-hero__art,
+    body[data-tcg-theme="zima"]::before,
+    body[data-tcg-theme="zima"]::after,
     .tcg-hero__snow::before,
     .tcg-hero__snow::after,
-    #tcg-set-grid { animation: none; }
+    #tcg-set-grid,
+    #lan-tcg.active .tcg-hero { animation: none; }
 }
 
 /* La Signature dans la révélation : l'illustration a été dessinée pour cette

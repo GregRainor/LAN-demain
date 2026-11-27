@@ -6342,6 +6342,7 @@ document.addEventListener('DOMContentLoaded', () => {
                grille que si son panneau est visible (cinq cents cartes ne se
                redessinent pas à chaque mise à jour Firebase pour personne), et
                au moment du clic il ne l'était pas encore. */
+            syncTcgPageTheme();
             if (targetId === 'lan-tcg') renderCollection();
             // Même raison pour la Boutique : ses volets fermés ne construisent
             // rien, et au moment du clic aucun n'était encore « actif ».
@@ -10927,10 +10928,16 @@ document.addEventListener('DOMContentLoaded', () => {
         try { pref = localStorage.getItem('lan-tcg-theme'); } catch (err) { /* stockage indisponible */ }
         return tcgNormalizeTheme(pref) || 'classic';
     }
+    /* Le thème habille TOUTE la page, mais seulement tant que l'onglet TCG est
+       visible : le « mode » s'efface dès qu'on navigue ailleurs. */
+    function syncTcgPageTheme() {
+        const panel = document.getElementById('lan-tcg');
+        if (panel && panel.offsetParent !== null) document.body.setAttribute('data-tcg-theme', tcgTheme);
+        else document.body.removeAttribute('data-tcg-theme');
+    }
     function applyTcgTheme(view) {
         tcgTheme = resolveTcgTheme(view);
-        const panel = document.getElementById('lan-tcg');
-        if (panel) panel.setAttribute('data-tcg-theme', tcgTheme);
+        syncTcgPageTheme();
         const select = document.getElementById('tcg-theme-select');
         if (select) {
             if (!select.options.length) {

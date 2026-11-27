@@ -280,7 +280,7 @@ const TABS = ['soiree', 'jeux', 'defis', 'cartes', 'plus'];
 
 const SCREEN_TITLES = {
     vote: 'Mon vote',
-    cartes: 'Mes cartes',
+    cartes: 'TCG',
     'hauts-faits': 'Hauts faits',
     defis: 'Défis',
     miam: 'Les Fins Gourmets',
@@ -374,6 +374,7 @@ function goto(screen, options) {
     document.querySelectorAll('.m-screen').forEach(s => {
         s.classList.toggle('is-active', s.dataset.screen === screen);
     });
+    syncMobileTcgPageTheme();
     document.querySelectorAll('.m-tab').forEach(t => {
         /* Les écrans hors onglets laissent "Plus" allumé : le joueur voit
            d'où il vient. */
@@ -5746,10 +5747,15 @@ function resolveMobileTcgTheme(view) {
     try { pref = localStorage.getItem('lan-tcg-theme'); } catch (err) { /* stockage indisponible */ }
     return tcgNormalizeTheme(pref) || 'classic';
 }
+/* Le thème habille TOUTE la page, mais seulement tant que l'écran Cartes est
+   actif : le « mode » s'efface dès qu'on navigue ailleurs. */
+function syncMobileTcgPageTheme() {
+    if (currentScreen === 'cartes') document.body.setAttribute('data-tcg-theme', mTcgTheme);
+    else document.body.removeAttribute('data-tcg-theme');
+}
 function applyMobileTcgTheme(view) {
     mTcgTheme = resolveMobileTcgTheme(view);
-    const screen = document.querySelector('.m-screen[data-screen="cartes"]');
-    if (screen) screen.setAttribute('data-tcg-theme', mTcgTheme);
+    syncMobileTcgPageTheme();
     const density = $('m-density-btn');
     if (density) density.textContent = mTcgCompact ? 'Compact' : 'Confort';
     const collapse = $('m-collapse-btn');

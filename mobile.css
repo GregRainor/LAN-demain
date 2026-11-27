@@ -1188,21 +1188,49 @@ button[data-goto]:disabled { cursor: not-allowed; }
 }
 .m-setband > *:not(.m-setband__snow) { position: relative; z-index: 2; }
 .m-setband__milestone { margin: 6px 0 0; font-size: 0.8rem; color: var(--gold); }
-.m-screen[data-screen="cartes"][data-tcg-theme="zima"] .m-setband::before { opacity: 0.85; }
-.m-screen[data-screen="cartes"][data-tcg-theme="zima"] .m-setband::after { opacity: 1; }
+body[data-tcg-theme="zima"] .m-setband::before { opacity: 0.85; }
+body[data-tcg-theme="zima"] .m-setband::after { opacity: 1; }
 .m-cardgrid--compact { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .m-tcg-more { margin-top: 10px; }
 .m-theme-list { display: flex; flex-direction: column; gap: 10px; }
 
-/* Thème « Zima » : l'écran Cartes prend les couleurs de l'artwork hivernal. */
-.m-screen[data-screen="cartes"][data-tcg-theme="zima"] {
+/* Mode TCG « Zima » : data-tcg-theme sur <body> tant que l'écran Cartes est
+   actif — toute la DA mobile passe en bleu glacier, fond compris, avec une
+   neige plein écran. L'artwork du bandeau reste FIXE (pas de drift). */
+body[data-tcg-theme="zima"] {
     --gold: #a9d6f5;
     --gold-a08: rgba(169, 214, 245, .08);
     --gold-a15: rgba(169, 214, 245, .15);
     --gold-a30: rgba(169, 214, 245, .3);
     --gold-a50: rgba(169, 214, 245, .5);
     --tcg-art: url("Zima.jpg");
+    background: radial-gradient(circle at 50% 0%, #17253d 0%, #090d17 100%);
 }
+
+/* Neige plein écran en mode TCG zima (couche fixe, sous les feuilles). */
+body[data-tcg-theme="zima"]::before,
+body[data-tcg-theme="zima"]::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    pointer-events: none;
+    background-image:
+        radial-gradient(2px 2px at 30px 40px, rgba(255, 255, 255, .85), transparent 65%),
+        radial-gradient(1.5px 1.5px at 90px 110px, rgba(255, 255, 255, .6), transparent 65%),
+        radial-gradient(2.5px 2.5px at 160px 70px, rgba(255, 255, 255, .75), transparent 65%),
+        radial-gradient(1px 1px at 210px 160px, rgba(255, 255, 255, .55), transparent 65%);
+    background-size: 240px 260px;
+    animation: tcg-snow-page 12s linear infinite;
+}
+body[data-tcg-theme="zima"]::after {
+    background-size: 340px 360px;
+    animation: tcg-snow-page-b 19s linear infinite;
+    animation-delay: -8s;
+    opacity: .6;
+}
+@keyframes tcg-snow-page { to { background-position: 240px 260px; } }
+@keyframes tcg-snow-page-b { to { background-position: 340px 360px; } }
 
 /* --- Animations de l'écran Cartes, dans la DA du site ------------------- */
 
@@ -1216,7 +1244,7 @@ button[data-goto]:disabled { cursor: not-allowed; }
     opacity: 0;
     transition: opacity 0.6s ease;
 }
-.m-screen[data-screen="cartes"][data-tcg-theme="zima"] .m-setband .m-setband__snow { opacity: 1; }
+body[data-tcg-theme="zima"] .m-setband .m-setband__snow { opacity: 1; }
 .m-setband__snow::before,
 .m-setband__snow::after {
     content: "";
@@ -1247,6 +1275,8 @@ button[data-goto]:disabled { cursor: not-allowed; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+    body[data-tcg-theme="zima"]::before,
+    body[data-tcg-theme="zima"]::after,
     .m-setband__snow::before,
     .m-setband__snow::after,
     #m-set-grid { animation: none; }
