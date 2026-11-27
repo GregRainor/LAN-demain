@@ -3339,7 +3339,7 @@ $('m-reopen-lan').addEventListener('click', () => {
 $('m-new-lan').addEventListener('click', () => {
     const newName = $('m-new-lan-name').value.trim();
     confirmSheet(
-        'Archiver la soirée en cours puis repartir de zéro ? Les votes, événements, sondages, commandes et one-shots sont archivés puis remis à zéro. Les bibliothèques sont conservées. La carte des kocktails est conservée, ainsi que les cartes à collectionner : une collection ne se réinitialise pas.',
+        'Archiver la soirée en cours puis repartir de zéro ? Les votes, événements, sondages, commandes, one-shots et bibliothèques Steam sont archivés puis remis à zéro (réimporte les bibliothèques pour la nouvelle soirée). La carte des kocktails est conservée, ainsi que les cartes à collectionner : une collection ne se réinitialise pas.',
         'Démarrer',
         () => startNewLan(newName),
         true

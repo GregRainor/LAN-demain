@@ -30,7 +30,8 @@ process.env.LAN_COMMANDS_TEST='1';
  const current=await stores[0].get('lan');
  assert.equal(current.settings.phase,'votes');assert.notEqual(current.settings.lanId,'g0-round');
  assert.deepEqual(current.history['g0-round'].snapshot,before);
- assert.deepEqual(current.steamLibraries,libraries);
+ assert.ok(libraries&&Object.keys(libraries).length,'fixture seeds libraries');
+ assert.equal(current.steamLibraries,null,'Libraries are reset per LAN so a recreated set is built from the new round only');
  assert.equal(current.economy?.purchases,undefined);
  // A retry after a new ballot must never clear the new round.
  const ballot={name:'Alex',votes:{p1:['Valheim']},roundId:current.settings.voteRoundId,revision:1,updatedAt:Date.now(),updatedByDevice:'desktop'};
@@ -62,7 +63,7 @@ process.env.LAN_COMMANDS_TEST='1';
  await databaseRequest('lan/settings/isLanActive',{method:'PUT',data:false,owner:true});
  await executeLifecycle(stores[0],actors[0],cmd('set-phase','legacy-ready',{phase:'active'}));
  assert.equal((await stores[0].get('lan/settings')).phase,'active');
- const report={at:new Date().toISOString(),resumedCloseSteps:outcomes,immutableSnapshotAfterNewLan:true,clientArchiveMutationDenied:true,librariesPreserved:true,lateResetPreservesNewBallot:true,twoAdminsOneRound:true,resumedReservedReset:true,resumedReopenAndRevisionBackup:true,legacyReadyPhaseAccepted:true};
+ const report={at:new Date().toISOString(),resumedCloseSteps:outcomes,immutableSnapshotAfterNewLan:true,clientArchiveMutationDenied:true,librariesResetPerLan:true,lateResetPreservesNewBallot:true,twoAdminsOneRound:true,resumedReservedReset:true,resumedReopenAndRevisionBackup:true,legacyReadyPhaseAccepted:true};
  fs.writeFileSync(path.join(__dirname,'../.local/g1/eng05-lifecycle-report.json'),JSON.stringify(report,null,2));
  console.log(JSON.stringify(report));
 })().catch(error=>{console.error(error);process.exitCode=1;});

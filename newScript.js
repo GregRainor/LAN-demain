@@ -3833,7 +3833,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const newName = (input?.value || '').trim();
 
         const ok = await askConfirm(
-            "Archiver cette soirée et repartir de zéro ? Les votes, événements, kocktails, sondages et commandes seront archivés puis remis à zéro. Les bibliothèques sont conservées.",
+            "Archiver cette soirée et repartir de zéro ? Les votes, événements, kocktails, sondages et commandes seront archivés puis remis à zéro, ainsi que les bibliothèques Steam (réimporte-les pour la nouvelle soirée).",
             { title: '🎉 Nouvelle LAN', danger: true, confirmLabel: 'Démarrer' }
         );
         if (!ok) return;
@@ -4103,7 +4103,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const newName = (input?.value || '').trim();
 
         const ok = await askConfirm(
-            "Archiver la soirée en cours (classement, événements, créations kocktails, sondages, commandes) puis repartir de zéro ? Les bibliothèques Steam sont conservées. La carte officielle des kocktails est conservée, ainsi que les cartes à collectionner : une collection ne se réinitialise pas.",
+            "Archiver la soirée en cours (classement, événements, créations kocktails, sondages, commandes) puis repartir de zéro ? Les bibliothèques Steam sont aussi remises à zéro : réimporte-les pour la nouvelle soirée, sinon le set ne contiendra que les jeux votés. La carte officielle des kocktails est conservée, ainsi que les cartes à collectionner : une collection ne se réinitialise pas.",
             { title: '🎉 Nouvelle LAN', danger: true, confirmLabel: 'Démarrer' }
         );
         if (!ok) return;
