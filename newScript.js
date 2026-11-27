@@ -10238,7 +10238,13 @@ document.addEventListener('DOMContentLoaded', () => {
         if (badge) badge.textContent = (isGm && !view.set) ? '!' : '';
         if (!isGm) return;
 
-        const pool = Object.keys(buildCardSet(calculateScores(globalVotes, globalSettings), setPool())).length;
+        /* Aperçu honnête : les jeux votés comptent aussi, même sans appId
+           pour l'instant — mintSet les résout via /api/get-game-image juste
+           avant de frapper le set. Sans eux, le bouton restait désactivé
+           alors que le vote suffisait à composer un set. */
+        const gmScores = calculateScores(globalVotes, globalSettings);
+        const previewArt = Object.fromEntries((gmScores || []).map(game => [cardKey(game.name), 1]));
+        const pool = Object.keys(buildCardSet(gmScores, Object.assign({}, setPool(), { appIds: previewArt }))).length;
         const state = document.getElementById('tcg-mint-state');
         if (!view.set) {
             state.textContent = pool
@@ -10379,7 +10385,10 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         let pool = fresh.pool;
         let scores = fresh.scores;
-        const preview = Object.keys(buildCardSet(scores, pool)).length;
+        /* Même réserve que dans le panneau : les jeux votés seront résolus en
+           appId par resolveVotedArt juste après, ils comptent donc dans l'aperçu. */
+        const previewArt = Object.fromEntries((scores || []).map(game => [cardKey(game.name), 1]));
+        const preview = Object.keys(buildCardSet(scores, Object.assign({}, pool, { appIds: previewArt }))).length;
 
         const doomedPacks = Object.keys(globalTcg.packs || {}).length;
         const doomedCards = tcgView().cards.length;
