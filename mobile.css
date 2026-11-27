@@ -1188,28 +1188,32 @@ button[data-goto]:disabled { cursor: not-allowed; }
 }
 .m-setband > *:not(.m-setband__snow) { position: relative; z-index: 2; }
 .m-setband__milestone { margin: 6px 0 0; font-size: 0.8rem; color: var(--gold); }
-body[data-tcg-theme="zima"] .m-setband::before { opacity: 0.85; }
-body[data-tcg-theme="zima"] .m-setband::after { opacity: 1; }
+/* L'artwork étant en fond de page, la couche dédiée du bandeau reste à 0 ;
+   seul le voile sombre (::after) reste, pour la lisibilité. */
+body[data-theme="zima"] .m-setband::after { opacity: 1; }
 .m-cardgrid--compact { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .m-tcg-more { margin-top: 10px; }
 .m-theme-list { display: flex; flex-direction: column; gap: 10px; }
 
-/* Mode TCG « Zima » : data-tcg-theme sur <body> tant que l'écran Cartes est
-   actif — toute la DA mobile passe en bleu glacier, fond compris, avec une
-   neige plein écran. L'artwork du bandeau reste FIXE (pas de drift). */
-body[data-tcg-theme="zima"] {
+/* Mode « Zima » : data-theme sur <body>, choisi par l'admin (lan/settings) ;
+   il habille toute la DA mobile : bleu glacier, fond compris, neige plein
+   écran. L'artwork Zima est en fond de page, fixe (pas de drift). */
+body[data-theme="zima"] {
     --gold: #a9d6f5;
     --gold-a08: rgba(169, 214, 245, .08);
     --gold-a15: rgba(169, 214, 245, .15);
     --gold-a30: rgba(169, 214, 245, .3);
     --gold-a50: rgba(169, 214, 245, .5);
-    --tcg-art: url("Zima.jpg");
-    background: radial-gradient(circle at 50% 0%, #17253d 0%, #090d17 100%);
+    /* Artwork hivernal en fond de TOUTE la page (fixe, sous un voile sombre). */
+    background:
+        linear-gradient(180deg, rgba(9, 13, 23, 0.62) 0%, rgba(9, 13, 23, 0.86) 40%, rgba(7, 10, 18, 0.95) 100%),
+        url("Zima.jpg") center top / cover no-repeat fixed,
+        radial-gradient(circle at 50% 0%, #17253d 0%, #090d17 100%);
 }
 
 /* Neige plein écran en mode TCG zima (couche fixe, sous les feuilles). */
-body[data-tcg-theme="zima"]::before,
-body[data-tcg-theme="zima"]::after {
+body[data-theme="zima"]::before,
+body[data-theme="zima"]::after {
     content: "";
     position: fixed;
     inset: 0;
@@ -1223,7 +1227,7 @@ body[data-tcg-theme="zima"]::after {
     background-size: 240px 260px;
     animation: tcg-snow-page 12s linear infinite;
 }
-body[data-tcg-theme="zima"]::after {
+body[data-theme="zima"]::after {
     background-size: 340px 360px;
     animation: tcg-snow-page-b 19s linear infinite;
     animation-delay: -8s;
@@ -1244,7 +1248,7 @@ body[data-tcg-theme="zima"]::after {
     opacity: 0;
     transition: opacity 0.6s ease;
 }
-body[data-tcg-theme="zima"] .m-setband .m-setband__snow { opacity: 1; }
+body[data-theme="zima"] .m-setband .m-setband__snow { opacity: 1; }
 .m-setband__snow::before,
 .m-setband__snow::after {
     content: "";
@@ -1275,8 +1279,8 @@ body[data-tcg-theme="zima"] .m-setband .m-setband__snow { opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    body[data-tcg-theme="zima"]::before,
-    body[data-tcg-theme="zima"]::after,
+    body[data-theme="zima"]::before,
+    body[data-theme="zima"]::after,
     .m-setband__snow::before,
     .m-setband__snow::after,
     #m-set-grid { animation: none; }

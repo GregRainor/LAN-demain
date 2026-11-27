@@ -5908,7 +5908,8 @@ select.luxury-input option:disabled {
     inset: 0;
     background: linear-gradient(180deg, rgba(9, 10, 16, 0.45), rgba(9, 10, 16, 0.92));
 }
-body[data-tcg-theme="zima"] .tcg-hero__art { opacity: 0.9; }
+/* L'artwork étant désormais en fond de TOUTE la page, la couche dédiée du
+   hero reste transparente (elle doublerait l'image). */
 .tcg-hero__inner {
     position: relative;
     z-index: 2;
@@ -5971,10 +5972,10 @@ body[data-tcg-theme="zima"] .tcg-hero__art { opacity: 0.9; }
 .tcg-more { display: table; margin: var(--space-2) auto var(--space-4); }
 
 /* --- Mode TCG « Zima » : le thème habille TOUTE la page -------------------
-   data-tcg-theme est posé sur <body> tant que l'onglet TCG est actif : toute
+   data-theme est posé sur <body> par l'admin (lan/settings/theme) : toute
    la DA passe en bleu glacier (fond compris) et une neige tombe sur toute la
    page. L'artwork Zima en fond du hero, lui, reste FIXE (pas de drift). */
-body[data-tcg-theme="zima"] {
+body[data-theme="zima"] {
     --accent-color: #a9d6f5;
     --accent-glow: rgba(169, 214, 245, 0.45);
     --accent-a05: rgba(169, 214, 245, 0.05);
@@ -5988,14 +5989,18 @@ body[data-tcg-theme="zima"] {
     --gold-a15: rgba(169, 214, 245, 0.15);
     --gold-a30: rgba(169, 214, 245, 0.3);
     --gold-a50: rgba(169, 214, 245, 0.5);
-    --tcg-art: url("Zima.jpg");
-    background: radial-gradient(circle at 50% 0%, #17253d 0%, #090d17 100%);
+    /* L'artwork Zima habille TOUTE la page, en fond fixe, sous un voile sombre
+       pour garder le texte lisible. */
+    background:
+        linear-gradient(180deg, rgba(9, 13, 23, 0.62) 0%, rgba(9, 13, 23, 0.86) 40%, rgba(7, 10, 18, 0.95) 100%),
+        url("Zima.jpg") center top / cover no-repeat fixed,
+        radial-gradient(circle at 50% 0%, #17253d 0%, #090d17 100%);
 }
 
 /* Neige plein écran en mode TCG zima : deux couches fixes, au-dessus du
    contenu, sous les modales, sans aucune interaction. */
-body[data-tcg-theme="zima"]::before,
-body[data-tcg-theme="zima"]::after {
+body[data-theme="zima"]::before,
+body[data-theme="zima"]::after {
     content: "";
     position: fixed;
     inset: 0;
@@ -6009,7 +6014,7 @@ body[data-tcg-theme="zima"]::after {
     background-size: 240px 260px;
     animation: tcg-snow-page 12s linear infinite;
 }
-body[data-tcg-theme="zima"]::after {
+body[data-theme="zima"]::after {
     background-size: 340px 360px;
     animation: tcg-snow-page-b 19s linear infinite;
     animation-delay: -8s;
@@ -6038,7 +6043,7 @@ body[data-tcg-theme="zima"]::after {
     opacity: 0;
     transition: opacity 0.6s ease;
 }
-body[data-tcg-theme="zima"] .tcg-hero__snow { opacity: 1; }
+body[data-theme="zima"] .tcg-hero__snow { opacity: 1; }
 .tcg-hero__snow::before,
 .tcg-hero__snow::after {
     content: "";
@@ -6071,8 +6076,8 @@ body[data-tcg-theme="zima"] .tcg-hero__snow { opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    body[data-tcg-theme="zima"]::before,
-    body[data-tcg-theme="zima"]::after,
+    body[data-theme="zima"]::before,
+    body[data-theme="zima"]::after,
     .tcg-hero__snow::before,
     .tcg-hero__snow::after,
     #tcg-set-grid,

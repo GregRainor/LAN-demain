@@ -2044,6 +2044,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             globalSettings = newSettings;
+            applyTcgTheme();
             if (appInitialized && previousRoundId !== nextRoundId) {
                 resetVoteEditor(user.uid);
                 loadVoteIntoForm(user.uid, globalVotes, user);
@@ -10068,7 +10069,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const visible = panel.offsetParent !== null;
         const liveView = tcgView();
         const view = selectedTcgView(user.uid);
-        applyTcgTheme(view);
+        applyTcgTheme();
         if (!visible) { renderTcgBadge(liveView); return; }
 
         renderTcgSetSelector(user.uid);
@@ -10916,28 +10917,33 @@ document.addEventListener('DOMContentLoaded', () => {
     const expandedRarities = new Set();
     const TCG_GROUP_PAGE = 24;
     let tcgCompact = false;
-    /* Thème de la page Collection. Le maître du jeu le choisit et il est
-       stocké SUR le set : il s'applique à tout le monde, en direct, et suit
-       le set dans les archives. Sans set (ou sans thème posé), on retombe
-       sur le choix local persisté. */
-    let tcgTheme = 'classic';
-    function resolveTcgTheme(view) {
-        const fromSet = view && view.set && tcgNormalizeTheme(view.set.theme);
+    /* Thème du SITE entier : l'admin le choisit via lan/settings/theme (repli :
+       le thème posé sur le set, puis « zima » par défaut — on est en hiver).
+       Posé sur <body>, il habille toutes les pages, pas seulement le TCG. */
+    function siteTheme() {
+        const fromSettings = tcgNormalizeTheme(globalSettings.theme);
+        if (fromSettings) return fromSettings;
+        const current = tcgView();
+        const fromSet = current && current.set && tcgNormalizeTheme(current.set.theme);
         if (fromSet) return fromSet;
-        let pref = null;
-        try { pref = localStorage.getItem('lan-tcg-theme'); } catch (err) { /* stockage indisponible */ }
-        return tcgNormalizeTheme(pref) || 'classic';
+        return 'zima';
     }
-    /* Le thème habille TOUTE la page, mais seulement tant que l'onglet TCG est
-       visible : le « mode » s'efface dès qu'on navigue ailleurs. */
-    function syncTcgPageTheme() {
-        const panel = document.getElementById('lan-tcg');
-        if (panel && panel.offsetParent !== null) document.body.setAttribute('data-tcg-theme', tcgTheme);
-        else document.body.removeAttribute('data-tcg-theme');
-    }
-    function applyTcgTheme(view) {
-        tcgTheme = resolveTcgTheme(view);
-        syncTcgPageTheme();
+    let tcgTheme = 'zima';
+    function applyTcgTheme() {
+        tcgTheme = siteTheme();
+        document.body.setAttribute('data-theme', tcgTheme);
+        const adminSelect = document.getElementById('admin-theme-select');
+        if (adminSelect) {
+            if (!adminSelect.options.length) {
+                TCG.THEMES.forEach(theme => {
+                    const option = document.createElement('option');
+                    option.value = theme.key;
+                    option.textContent = theme.label;
+                    adminSelect.appendChild(option);
+                });
+            }
+            adminSelect.value = tcgTheme;
+        }
         const select = document.getElementById('tcg-theme-select');
         if (select) {
             if (!select.options.length) {
@@ -10949,13 +10955,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             }
             select.value = tcgTheme;
-            /* Avec un set en cours, seul le maître du jeu peut changer le thème :
-               il s'applique à tous. Sans set, chacun règle le sien en local. */
-            const setLocked = !!(view && view.set);
-            select.disabled = setLocked && !window.currentUserIsGamemaster;
-            select.title = setLocked
-                ? (select.disabled ? 'Thème choisi par le maître du jeu pour ce set' : 'Changer le thème du set pour tout le monde')
-                : 'Thème local de la page Collection';
+            /* Le thème du site se change dans la console d'admin ; ici on ne
+               fait que refléter le choix de l'admin, appliqué à tout le monde. */
+            select.disabled = !window.currentUserIsAdmin;
+            select.title = select.disabled
+                ? 'Thème du site choisi par l’admin'
+                : 'Changer le thème du site pour tout le monde';
         }
         const density = document.getElementById('tcg-density-toggle');
         if (density) density.textContent = tcgCompact ? 'Compact' : 'Confort';
@@ -10964,6 +10969,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const grid = document.getElementById('tcg-set-grid');
         if (grid) grid.classList.toggle('card-grid--compact', tcgCompact);
     }
+    function syncTcgPageTheme() { applyTcgTheme(); }
     const TCG_FILTERS = [
         { key: 'all', label: 'Tout le set' },
         { key: 'missing', label: 'Ce qui manque' },
@@ -10976,19 +10982,18 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     document.getElementById('tcg-theme-select')?.addEventListener('change', event => {
-        const next = tcgNormalizeTheme(event.target.value) || 'classic';
-        const view = selectedTcgView(auth.currentUser && auth.currentUser.uid);
-        if (window.currentUserIsGamemaster && view.set && view.set.id) {
-            /* Le thème vit sur le set : l'écriture est réappliquée chez tout le
-               monde en direct via le watcher lan/tcg. */
-            db.ref('lan/tcg/sets/' + view.set.id + '/theme').set(next)
-                .then(() => showToast('Thème du set pour tout le monde : ' + next, 'success'))
-                .catch(err => showToast(tcgWriteError(err), 'error'));
-            return;
-        }
-        tcgTheme = next;
-        try { localStorage.setItem('lan-tcg-theme', next); } catch (err) { /* stockage indisponible */ }
-        applyTcgTheme(view);
+        /* Thème du SITE, stocké dans lan/settings/theme : réappliqué en direct
+           chez tout le monde via le watcher lan/settings. */
+        const next = tcgNormalizeTheme(event.target.value) || 'zima';
+        db.ref('lan/settings/theme').set(next)
+            .then(() => showToast('Thème du site pour tout le monde : ' + next, 'success'))
+            .catch(err => showToast(tcgWriteError(err), 'error'));
+    });
+    document.getElementById('admin-theme-select')?.addEventListener('change', event => {
+        const next = tcgNormalizeTheme(event.target.value) || 'zima';
+        db.ref('lan/settings/theme').set(next)
+            .then(() => showToast('Thème du site pour tout le monde : ' + next, 'success'))
+            .catch(err => showToast(tcgWriteError(err), 'error'));
     });
     document.getElementById('tcg-density-toggle')?.addEventListener('click', () => {
         tcgCompact = !tcgCompact;
