@@ -1105,7 +1105,14 @@
                          Rien n'est stocké ici — la collection se rejoue depuis
                          les paquets ouverts et les échanges acceptés. -->
                     <div id="lan-tcg" class="lan-subview" style="display: none;">
-                        <h2 class="subview-title" style="margin-bottom: 30px;">Collection</h2>
+                        <div class="tcg-hero" id="tcg-hero">
+                            <div class="tcg-hero__art" aria-hidden="true"></div>
+                            <div class="tcg-hero__inner">
+                                <div class="tcg-hero__top">
+                                    <div class="tcg-hero__titles">
+                                        <h2 class="subview-title tcg-hero__title">Collection</h2>
+                                        <p class="tcg-hero__milestone" id="tcg-milestone"></p>
+                                    </div>
 
                         <!-- Débogage : en attendant la boutique, le maître du jeu ouvre
                              autant de boosters qu'il veut pour éprouver le set. Il le fait
@@ -1117,13 +1124,20 @@
                                 booster</button>
                         </div>
 
-                        <div class="luxury-panel" style="padding: 18px 22px; margin-bottom: 20px;">
-                            <label class="field-label" for="tcg-set-view">Collection affichée</label>
-                            <select id="tcg-set-view" class="luxury-input" style="width: 100%;">
-                                <option value="">Set actuel</option>
-                            </select>
-                            <p class="panel-section__hint" id="tcg-set-view-hint"></p>
-                        </div>
+                                <div class="tcg-hero__tools">
+                                    <div class="tcg-hero__field">
+                                        <label class="field-label" for="tcg-set-view">Collection affichée</label>
+                                        <select id="tcg-set-view" class="luxury-input">
+                                            <option value="">Set actuel</option>
+                                        </select>
+                                    </div>
+                                    <div class="tcg-hero__field">
+                                        <label class="field-label" for="tcg-theme-select">Thème</label>
+                                        <select id="tcg-theme-select" class="luxury-input"></select>
+                                    </div>
+                                </div>
+                            </div>
+                            <p class="panel-section__hint tcg-hero__hint" id="tcg-set-view-hint"></p>
 
                         <details id="tcg-set-admin-tools" class="gm-tools" style="display:none;">
                             <summary>
@@ -1137,13 +1151,15 @@
                             </div>
                         </details>
 
-                        <div class="set-banner luxury-panel">
+                                <div class="set-banner set-banner--hero">
                             <div class="set-banner__main">
                                 <span class="set-banner__label" id="tcg-set-name">Pas encore de set</span>
                                 <strong class="set-banner__value" id="tcg-progress">0 / 0</strong>
                                 <div class="set-banner__bar"><span id="tcg-progress-fill"></span></div>
                             </div>
                             <p class="set-banner__hint" id="tcg-hint"></p>
+                                </div>
+                            </div>
                         </div>
 
                         <details id="tcg-gm-tools" class="gm-tools" data-tcg-live-only style="display: none;">
@@ -1194,13 +1210,20 @@
                             <div id="tcg-trade-in" class="stack stack--sm"></div>
                         </div>
 
-                        <div class="luxury-panel" style="padding: 25px; margin-bottom: 25px;">
+                        <div class="tcg-toolbar" id="tcg-toolbar">
                             <div class="panel-head">
                                 <h3 class="section-title" style="margin: 0;">Le set</h3>
                                 <div class="filter-bar" id="tcg-filters"></div>
                             </div>
-                            <input type="search" id="tcg-card-search" class="luxury-input tcg-card-search"
-                                placeholder="Rechercher une carte…" autocomplete="off">
+                            <div class="tcg-toolbar__row">
+                                <input type="search" id="tcg-card-search" class="luxury-input tcg-card-search"
+                                    placeholder="Rechercher une carte…" autocomplete="off">
+                                <button type="button" id="tcg-density-toggle" class="filter-chip"
+                                    title="Basculer entre affichage confort et compact">Confort</button>
+                                <button type="button" id="tcg-collapse-toggle" class="filter-chip">Tout replier</button>
+                            </div>
+                        </div>
+                        <div class="luxury-panel tcg-grid-panel">
                             <div id="tcg-set-grid" class="card-grid"></div>
                         </div>
 

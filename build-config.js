@@ -10,7 +10,7 @@ const {split}=require('./scripts/lib/split-features');
 // Only these browser resources may enter the public output. api/ remains at
 // the project root for Vercel's function builder; it is never a static asset.
 const PUBLIC_ASSETS = Object.freeze([
-    'desktop.html', 'm.html', 'style.css', 'desktop-v2.css', 'mobile.css',
+    'desktop.html', 'm.html', 'style.css', 'desktop-v2.css', 'mobile.css', 'Zima.jpg',
     "services/session.js", "services/catalogs.js", "state/render.js", "ui/rows.js", "services/commands.js", "ui/archive.js", 'services/presence.js', 'domain/notifications.js', 'services/history.js', 'features.js', 'locale.js', 'time.js', 'core.js', 'api-client.js', 'runtime.js', 'access.js', 'presentation.js', 'presentation.css', 'card-effects.js', 'booster.js', 'preparation.js', 'preparation.css', 'newScript.js', 'mobile.js', 'sound.js', 'favicon.png'
 ]);
 const CONFIG_KEYS = Object.freeze({
