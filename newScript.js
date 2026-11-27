@@ -10066,6 +10066,7 @@ document.addEventListener('DOMContentLoaded', () => {
            Le badge du menu, lui, se met à jour dans tous les cas. */
         const visible = panel.offsetParent !== null;
         const liveView = tcgView();
+        applyTcgTheme();
         if (!visible) { renderTcgBadge(liveView); return; }
 
         renderTcgSetSelector(user.uid);
@@ -10100,12 +10101,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const fill = document.getElementById('tcg-progress-fill');
         const hint = document.getElementById('tcg-hint');
         if (!name) return;
+        const milestone = document.getElementById('tcg-milestone');
 
         if (!view.set) {
             name.textContent = 'Pas encore de set';
             value.textContent = '—';
             fill.style.width = '0%';
             hint.textContent = 'Les cartes viennent du vote : elles apparaîtront quand le maître du jeu aura créé le set de la LAN.';
+            if (milestone) milestone.textContent = 'En attendant le set de la soirée…';
             return;
         }
 
@@ -10117,6 +10120,15 @@ document.addEventListener('DOMContentLoaded', () => {
             : (finished ? 'Collection finale · échanges ouverts · ' : '')) + `${progress.percent} % du set`
             + (progress.foils ? ` · ${progress.foils} brillante${progress.foils > 1 ? 's' : ''}` : '')
             + (progress.complete ? ' · set complet 🏆' : '');
+        /* Le « jeu dans le jeu » : un palier qui évolue avec la complétion. */
+        if (milestone) {
+            milestone.textContent = progress.complete
+                ? '🏆 Set complet — chapeau !'
+                : progress.percent >= 75 ? '🔥 Dernière ligne droite'
+                : progress.percent >= 50 ? '🎯 En pleine chasse'
+                : progress.percent >= 25 ? '🃏 Bien lancé'
+                : '✨ Premières cartes';
+        }
     }
 
     function renderTcgBadge(view) {
@@ -10892,6 +10904,41 @@ document.addEventListener('DOMContentLoaded', () => {
     /* Les raretés dépliées. Les deux plus gros groupes restent fermés : personne
        ne veut faire défiler trois cents silhouettes pour trouver ses Signature. */
     const openRarities = new Set(['signature', 'showcase', 'epic', 'rare']);
+    /* Groupes dont la pagination « voir les restantes » a été dépliée. */
+    const expandedRarities = new Set();
+    const TCG_GROUP_PAGE = 24;
+    let tcgCompact = false;
+    /* Thème de la page Collection : « classic » (l'or habituel) ou « zima »,
+       qui habille la page avec l'artwork hivernal de la collection. */
+    const TCG_THEMES = [
+        { key: 'classic', label: 'Classique (or)' },
+        { key: 'zima', label: '❄ Zima — hiver' }
+    ];
+    let tcgTheme = 'classic';
+    try { tcgTheme = localStorage.getItem('lan-tcg-theme') || 'classic'; } catch (err) { /* stockage indisponible */ }
+    if (!TCG_THEMES.some(theme => theme.key === tcgTheme)) tcgTheme = 'classic';
+    function applyTcgTheme() {
+        const panel = document.getElementById('lan-tcg');
+        if (panel) panel.setAttribute('data-tcg-theme', tcgTheme);
+        const select = document.getElementById('tcg-theme-select');
+        if (select) {
+            if (!select.options.length) {
+                TCG_THEMES.forEach(theme => {
+                    const option = document.createElement('option');
+                    option.value = theme.key;
+                    option.textContent = theme.label;
+                    select.appendChild(option);
+                });
+            }
+            select.value = tcgTheme;
+        }
+        const density = document.getElementById('tcg-density-toggle');
+        if (density) density.textContent = tcgCompact ? 'Compact' : 'Confort';
+        const collapse = document.getElementById('tcg-collapse-toggle');
+        if (collapse) collapse.textContent = openRarities.size ? 'Tout replier' : 'Tout déplier';
+        const grid = document.getElementById('tcg-set-grid');
+        if (grid) grid.classList.toggle('card-grid--compact', tcgCompact);
+    }
     const TCG_FILTERS = [
         { key: 'all', label: 'Tout le set' },
         { key: 'missing', label: 'Ce qui manque' },
@@ -10900,6 +10947,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('tcg-card-search')?.addEventListener('input', event => {
         tcgSearch = event.target.value || '';
+        renderCollection();
+    });
+
+    document.getElementById('tcg-theme-select')?.addEventListener('change', event => {
+        tcgTheme = event.target.value || 'classic';
+        if (!TCG_THEMES.some(theme => theme.key === tcgTheme)) tcgTheme = 'classic';
+        try { localStorage.setItem('lan-tcg-theme', tcgTheme); } catch (err) { /* stockage indisponible */ }
+        applyTcgTheme();
+    });
+    document.getElementById('tcg-density-toggle')?.addEventListener('click', () => {
+        tcgCompact = !tcgCompact;
+        renderCollection();
+    });
+    document.getElementById('tcg-collapse-toggle')?.addEventListener('click', () => {
+        if (openRarities.size) openRarities.clear();
+        else TCG.RARITIES.forEach(rarity => openRarities.add(rarity.key));
+        expandedRarities.clear();
         renderCollection();
     });
 
@@ -10913,7 +10977,8 @@ document.addEventListener('DOMContentLoaded', () => {
            et tiroirs ouverts n'ont pas changé depuis le dernier dessin. */
         const sig = JSON.stringify([view.set && view.set.id, view.cards.length,
             view.applied ? view.applied.size : 0, tcgFilter, tcgSearch,
-            [...openRarities].sort().join(','), tcgArchiveKey, view.archived === true]);
+            [...openRarities].sort().join(','), [...expandedRarities].sort().join(','),
+            tcgCompact, tcgArchiveKey, view.archived === true]);
         if (mount.childElementCount && mount.dataset.sig === sig) return;
         mount.dataset.sig = sig;
 
@@ -10974,10 +11039,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (!openRarities.has(rarity.key) && !tcgSearch) return;
 
+            /* Un gros groupe n'affiche que ses premières cartes : le reste
+               arrive d'un clic, pour ne pas noyer la page sous des centaines
+               de silhouettes. En recherche, tout reste affiché. */
             const grid = document.createElement('div');
             grid.className = 'card-grid';
-            group.forEach(row => appendSetCard(grid, row, view));
+            const cap = (tcgSearch || expandedRarities.has(rarity.key)) ? group.length : TCG_GROUP_PAGE;
+            group.slice(0, cap).forEach(row => appendSetCard(grid, row, view));
             mount.appendChild(grid);
+            if (cap < group.length) {
+                const more = document.createElement('button');
+                more.type = 'button';
+                more.className = 'filter-chip tcg-more';
+                more.textContent = `Voir les ${group.length - cap} restantes ▸`;
+                more.addEventListener('click', () => {
+                    expandedRarities.add(rarity.key);
+                    renderSetGrid(view);
+                });
+                mount.appendChild(more);
+            }
         });
     }
 

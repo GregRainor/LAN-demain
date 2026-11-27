@@ -4865,6 +4865,7 @@ function renderCartes() {
        rappel d'accueil et la pastille de « Plus » suffisent. */
     if (currentScreen !== 'cartes') return;
 
+    applyMobileTcgTheme();
     renderMobileTcgSetSelector(liveView.uid);
     renderMobileTcgSetAdmin();
     const view = selectedMobileTcgView(liveView.uid);
@@ -4897,6 +4898,7 @@ function renderSetBand(view, archived, finished) {
         band.appendChild(el('p', 'm-setband__title', 'Pas encore de set'));
         band.appendChild(el('p', 'm-setband__hint',
             'Les cartes viennent du vote : elles apparaîtront quand le maître du jeu aura créé le set de la LAN.'));
+        band.appendChild(el('p', 'm-setband__milestone', 'En attendant le set de la soirée…'));
         return;
     }
 
@@ -4914,6 +4916,13 @@ function renderSetBand(view, archived, finished) {
         + progress.owned + ' / ' + progress.total + ' cartes'
         + (progress.foils ? ' · ' + progress.foils + ' brillante' + (progress.foils > 1 ? 's' : '') : '')
         + (progress.complete ? ' · set complet 🏆' : '')));
+    /* Le « jeu dans le jeu » : un palier qui évolue avec la complétion. */
+    band.appendChild(el('p', 'm-setband__milestone', progress.complete
+        ? '🏆 Set complet — chapeau !'
+        : progress.percent >= 75 ? '🔥 Dernière ligne droite'
+        : progress.percent >= 50 ? '🎯 En pleine chasse'
+        : progress.percent >= 25 ? '🃏 Bien lancé'
+        : '✨ Premières cartes'));
 }
 
 /* ---------- Poste du maître du jeu ---------- */
@@ -5712,6 +5721,59 @@ $('m-card-search').addEventListener('input', event => {
    Le bas du set reste replié par défaut : personne ne veut faire défiler
    trois cent trente silhouettes de communes pour trouver ses prestiges. */
 const openRarities = new Set(['signature', 'showcase', 'epic', 'rare']);
+/* Groupes dont la pagination « voir les restantes » a été dépliée. */
+const expandedRarities = new Set();
+const M_TCG_GROUP_PAGE = 18;
+let mTcgCompact = false;
+/* Thème de l'écran Cartes : « classic » (l'or habituel) ou « zima », qui
+   habille l'écran avec l'artwork hivernal de la collection. Persisté, et
+   partagé avec le bureau (même clé localStorage). */
+const M_TCG_THEMES = [
+    { key: 'classic', label: 'Classique (or)' },
+    { key: 'zima', label: '❄ Zima — hiver' }
+];
+let mTcgTheme = 'classic';
+try { mTcgTheme = localStorage.getItem('lan-tcg-theme') || 'classic'; } catch (err) { /* stockage indisponible */ }
+if (!M_TCG_THEMES.some(theme => theme.key === mTcgTheme)) mTcgTheme = 'classic';
+function applyMobileTcgTheme() {
+    const screen = document.querySelector('.m-screen[data-screen="cartes"]');
+    if (screen) screen.setAttribute('data-tcg-theme', mTcgTheme);
+    const density = $('m-density-btn');
+    if (density) density.textContent = mTcgCompact ? 'Compact' : 'Confort';
+    const collapse = $('m-collapse-btn');
+    if (collapse) collapse.textContent = openRarities.size ? 'Tout replier' : 'Tout déplier';
+    const grid = $('m-set-grid');
+    if (grid) grid.classList.toggle('m-cardgrid--compact', mTcgCompact);
+}
+
+$('m-theme-btn').addEventListener('click', () => {
+    openSheet('Thème de la collection', body => {
+        const list = el('div', 'm-theme-list');
+        M_TCG_THEMES.forEach(theme => {
+            const btn = el('button', 'm-btn m-btn--full'
+                + (theme.key === mTcgTheme ? ' m-btn--solid' : ' m-btn--quiet'),
+                theme.label + (theme.key === mTcgTheme ? ' ✓' : ''));
+            btn.addEventListener('click', () => {
+                mTcgTheme = theme.key;
+                try { localStorage.setItem('lan-tcg-theme', mTcgTheme); } catch (err) { /* stockage indisponible */ }
+                applyMobileTcgTheme();
+                closeSheet();
+            });
+            list.appendChild(btn);
+        });
+        body.appendChild(list);
+    });
+});
+$('m-density-btn').addEventListener('click', () => {
+    mTcgCompact = !mTcgCompact;
+    renderCartes();
+});
+$('m-collapse-btn').addEventListener('click', () => {
+    if (openRarities.size) openRarities.clear();
+    else TCG.RARITIES.forEach(rarity => openRarities.add(rarity.key));
+    expandedRarities.clear();
+    renderCartes();
+});
 
 function renderSetGrid(view) {
     const mount = $('m-set-grid');
@@ -5719,7 +5781,8 @@ function renderSetGrid(view) {
        reconstruit pas pour un repaint identique. */
     const sig = JSON.stringify([view.set && view.set.id, view.cards.length,
         view.applied ? view.applied.size : 0, setFilter, setSearch,
-        [...openRarities].sort().join(','), mobileTcgArchiveKey, view.archived === true]);
+        [...openRarities].sort().join(','), [...expandedRarities].sort().join(','),
+        mTcgCompact, mobileTcgArchiveKey, view.archived === true]);
     if (mount.childElementCount && mount.dataset.sig === sig) return;
     mount.dataset.sig = sig;
     mount.innerHTML = '';
@@ -5765,7 +5828,10 @@ function renderSetGrid(view) {
         if (!openRarities.has(rarity.key) && !setSearch) return;
 
         const grid = el('div', 'm-cardgrid');
-        group.forEach(row => {
+        /* Comme sur le bureau : un gros groupe n'affiche que ses premières
+           cartes, le reste arrive d'un toucher. En recherche, tout reste. */
+        const cap = (setSearch || expandedRarities.has(rarity.key)) ? group.length : M_TCG_GROUP_PAGE;
+        group.slice(0, cap).forEach(row => {
             const best = row.copies.find(copy => copy.foil) || row.copies[0];
             /* La silhouette d'une carte manquante porte quand même son appId :
                sans lui, elle n'aurait aucune illustration à griser. Et sa clé
@@ -5790,6 +5856,15 @@ function renderSetGrid(view) {
             }));
         });
         mount.appendChild(grid);
+        if (cap < group.length) {
+            const more = el('button', 'm-btn m-btn--quiet m-btn--full m-tcg-more',
+                'Voir les ' + (group.length - cap) + ' restantes ▸');
+            more.addEventListener('click', () => {
+                expandedRarities.add(rarity.key);
+                renderSetGrid(view);
+            });
+            mount.appendChild(more);
+        }
     });
 }
 
