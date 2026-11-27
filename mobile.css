@@ -1186,7 +1186,7 @@ button[data-goto]:disabled { cursor: not-allowed; }
     transition: opacity 0.5s ease;
     pointer-events: none;
 }
-.m-setband > *:not(.m-setband__snow) { position: relative; z-index: 2; }
+.m-setband > *:not(.m-setband__snow):not(.xmas-baubles) { position: relative; z-index: 2; }
 .m-setband__milestone { margin: 6px 0 0; font-size: 0.8rem; color: var(--gold); }
 /* L'artwork étant en fond de page, la couche dédiée du bandeau reste à 0 ;
    seul le voile sombre (::after) reste, pour la lisibilité. */
@@ -1204,6 +1204,8 @@ body:is([data-theme="zima"], [data-theme="noel"]) {
     --gold-a15: rgba(169, 214, 245, .15);
     --gold-a30: rgba(169, 214, 245, .3);
     --gold-a50: rgba(169, 214, 245, .5);
+    /* Sert aussi la couche dédiée du bandeau TCG (crop net de l'artwork). */
+    --tcg-art: url("Zima.jpg");
     /* Artwork hivernal en fond de TOUTE la page (fixe, sous un voile sombre),
        avec une vignette de givre poudré sur les bords de l'écran. */
     background:
@@ -1382,6 +1384,114 @@ body[data-theme="noel"] .m-setband__fill {
     .m-setband__snow::after,
     #m-set-grid,
     .noel-aurora { animation: none; }
+}
+
+/* --- Décos de Noël (mobile, thèmes hiver uniquement) --------------------- */
+
+/* Bonnet de Noël sur la marque de la barre du haut. */
+.santa-hat {
+    display: none;
+    position: absolute;
+    width: 30px;
+    height: 28px;
+    top: -11px;
+    right: -20px;
+    transform: rotate(18deg);
+    pointer-events: none;
+}
+body:is([data-theme="zima"], [data-theme="noel"]) .santa-hat { display: block; }
+.santa-hat i { position: absolute; display: block; }
+.santa-hat__cone {
+    inset: 0 0 8px 0;
+    background: linear-gradient(135deg, #e05252, #a82626);
+    clip-path: polygon(50% 0, 97% 100%, 3% 100%);
+}
+.santa-hat__brim {
+    left: -4px; right: -4px; bottom: 0; height: 9px;
+    background: #f4f8ff; border-radius: 999px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .45);
+}
+.santa-hat__pompom {
+    top: -6px; left: 50%; margin-left: -5px; width: 10px; height: 10px;
+    background: #f4f8ff; border-radius: 50%;
+}
+.m-appbar__brand { position: relative; }
+
+/* Guirlande de lumières au-dessus des boutons principaux. */
+body:is([data-theme="zima"], [data-theme="noel"]) .m-btn--solid { position: relative; }
+body:is([data-theme="zima"], [data-theme="noel"]) .m-btn--solid::before {
+    content: "";
+    position: absolute;
+    top: -5px;
+    left: 10px;
+    right: 10px;
+    height: 6px;
+    pointer-events: none;
+    background-image:
+        radial-gradient(circle 2px at 8px 3px, #ff6b6b 92%, transparent),
+        radial-gradient(circle 2px at 24px 3px, #ffd166 92%, transparent),
+        radial-gradient(circle 2px at 40px 3px, #6ee7b7 92%, transparent),
+        radial-gradient(circle 2px at 56px 3px, #a9d6f5 92%, transparent);
+    background-size: 64px 6px;
+    background-repeat: repeat-x;
+    animation: garland-twinkle 1.8s ease-in-out infinite alternate;
+}
+@keyframes garland-twinkle { from { opacity: 1; } to { opacity: .45; } }
+
+/* Boules de Noël suspendues en haut du bandeau du set. */
+.m-setband .xmas-baubles {
+    display: none;
+    position: absolute;
+    top: 0;
+    right: 14px;
+    z-index: 2;
+    gap: 16px;
+    pointer-events: none;
+}
+body:is([data-theme="zima"], [data-theme="noel"]) .m-setband .xmas-baubles { display: flex; }
+.xmas-baubles i {
+    position: relative;
+    display: block;
+    width: 4px;
+    background: linear-gradient(180deg, rgba(230, 240, 255, .75), rgba(230, 240, 255, .12));
+}
+body:is([data-theme="zima"], [data-theme="noel"]) .xmas-baubles i {
+    transform-origin: top center;
+    animation: bauble-sway 4.2s ease-in-out infinite alternate;
+}
+.xmas-baubles i:nth-child(1) { --bauble: #d64545; height: 34px; }
+.xmas-baubles i:nth-child(2) { --bauble: #2e7d5b; height: 22px; animation-delay: -1.4s; }
+.xmas-baubles i:nth-child(3) { --bauble: #a9d6f5; height: 42px; animation-delay: -2.6s; }
+.xmas-baubles i::before {
+    content: "";
+    position: absolute;
+    top: calc(100% - 4px);
+    left: 50%;
+    margin-left: -3px;
+    width: 6px;
+    height: 6px;
+    background: #d8b24a;
+    border-radius: 2px;
+}
+.xmas-baubles i::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    margin-left: -10px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background:
+        radial-gradient(circle at 32% 26%, rgba(255, 255, 255, .95), rgba(255, 255, 255, .15) 36%, transparent 42%),
+        radial-gradient(circle at 50% 58%, var(--bauble, #d64545) 0%, rgba(0, 0, 0, .28) 88%);
+    box-shadow: 0 3px 8px rgba(0, 0, 0, .45), inset -2px -3px 6px rgba(0, 0, 0, .35);
+}
+@keyframes bauble-sway { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .m-btn--solid::before,
+    .xmas-baubles i { animation: none; }
 }
 
 /* Un booster ne ressemble pas à un article de boutique : il est fermé. */

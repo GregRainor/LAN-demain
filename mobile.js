@@ -4917,6 +4917,10 @@ function renderSetBand(view, archived, finished) {
     band.innerHTML = '';
     /* Couche de neige, visible seulement avec le thème « zima ». */
     band.appendChild(el('div', 'm-setband__snow'));
+    /* Boules de Noël suspendues en haut du bandeau (visibles en thèmes hiver). */
+    const baubles = el('div', 'xmas-baubles');
+    baubles.innerHTML = '<i></i><i></i><i></i>';
+    band.appendChild(baubles);
 
     if (!view.set) {
         band.appendChild(el('p', 'm-setband__title', 'Pas encore de set'));
