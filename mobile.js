@@ -5038,7 +5038,12 @@ function deleteMobileTcgSet(entry) {
 }
 
 function setPoolSize() {
-    return Object.keys(buildCardSet(state.scores || [], setPool())).length;
+    /* Les jeux votés comptent même sans appId : mintSet les résout via
+       /api/get-game-image juste avant de frapper le set. Sans eux, le bouton
+       « Créer le set » restait désactivé alors que le vote suffisait. */
+    const scores = state.scores || [];
+    const previewArt = Object.fromEntries(scores.map(game => [cardKey(game.name), 1]));
+    return Object.keys(buildCardSet(scores, Object.assign({}, setPool(), { appIds: previewArt }))).length;
 }
 
 /* Composer le set : le classement des votes prend le haut, les bibliothèques
@@ -5231,6 +5236,19 @@ function openSignatureArtSheet(setCards) {
 
         const list = el('div', 'm-artlist');
         body.appendChild(list);
+
+        /* Le bouton « Générer » est affiché mais il n'y a pas de générateur
+           derrière : paint() le référence, et s'il n'était pas créé ici, la
+           peinture de la feuille plantait (ReferenceError) à chaque passage.
+           Un clic explique honnêtement que seules les imports manuels existent. */
+        const generate = el('button', 'm-btn m-btn--solid m-btn--full', 'Toutes illustrées');
+        generate.type = 'button';
+        generate.disabled = true;
+        generate.title = 'La génération automatique n’est pas activée : importe tes illustrations une par une.';
+        generate.addEventListener('click', () => {
+            showToast('Pas de génération automatique ici : importe tes illustrations une par une.', 'error');
+        });
+        body.appendChild(generate);
 
         const done = el('button', 'm-btn m-btn--quiet m-btn--full', 'Terminé');
         done.addEventListener('click', closeSheet);
