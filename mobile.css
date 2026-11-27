@@ -1204,8 +1204,10 @@ body[data-theme="zima"] {
     --gold-a15: rgba(169, 214, 245, .15);
     --gold-a30: rgba(169, 214, 245, .3);
     --gold-a50: rgba(169, 214, 245, .5);
-    /* Artwork hivernal en fond de TOUTE la page (fixe, sous un voile sombre). */
+    /* Artwork hivernal en fond de TOUTE la page (fixe, sous un voile sombre),
+       avec une vignette de givre poudré sur les bords de l'écran. */
     background:
+        radial-gradient(130% 100% at 50% 0%, transparent 55%, rgba(205, 228, 250, 0.07) 100%),
         linear-gradient(180deg, rgba(9, 13, 23, 0.62) 0%, rgba(9, 13, 23, 0.86) 40%, rgba(7, 10, 18, 0.95) 100%),
         url("Zima.jpg") center top / cover no-repeat fixed,
         radial-gradient(circle at 50% 0%, #17253d 0%, #090d17 100%);
@@ -1229,9 +1231,14 @@ body[data-theme="zima"]::after {
 }
 body[data-theme="zima"]::after {
     background-size: 340px 360px;
-    animation: tcg-snow-page-b 19s linear infinite;
-    animation-delay: -8s;
+    animation: tcg-snow-page-b 19s linear infinite, tcg-glint 3.2s ease-in-out infinite;
+    animation-delay: -8s, 0s;
     opacity: .6;
+}
+/* Scintillement des paillettes de glace (couche lointaine). */
+@keyframes tcg-glint {
+    0%, 100% { opacity: .55; }
+    50% { opacity: .2; }
 }
 @keyframes tcg-snow-page { to { background-position: 240px 260px; } }
 @keyframes tcg-snow-page-b { to { background-position: 340px 360px; } }
@@ -1278,12 +1285,63 @@ body[data-theme="zima"] .m-setband .m-setband__snow { opacity: 1; }
     to { opacity: 1; transform: none; }
 }
 
+/* --- Effets givrés du thème Zima (mobile) ------------------------------- */
+
+/* Guirlande de lumières en haut de l'écran. */
+.xmas-lights {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 5px;
+    z-index: 45;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .6s ease;
+    background-image:
+        radial-gradient(circle 2.5px at 20px 50%, rgba(255, 107, 107, .95), transparent 70%),
+        radial-gradient(circle 2.5px at 60px 50%, rgba(255, 209, 102, .95), transparent 70%),
+        radial-gradient(circle 2.5px at 100px 50%, rgba(110, 231, 183, .95), transparent 70%),
+        radial-gradient(circle 2.5px at 140px 50%, rgba(169, 214, 245, .95), transparent 70%);
+    background-size: 160px 5px;
+    background-repeat: repeat-x;
+    filter: drop-shadow(0 2px 6px rgba(169, 214, 245, .35));
+}
+body[data-theme="zima"] .xmas-lights {
+    opacity: 1;
+    animation: xmas-chase 2.8s linear infinite;
+}
+@keyframes xmas-chase { to { background-position: 160px 0; } }
+
+/* Verre givré sur les sections et champs (flou statique, jamais animé). */
+body[data-theme="zima"] .m-section {
+    background: rgba(13, 20, 34, .5);
+    border-color: rgba(169, 214, 245, .25);
+    backdrop-filter: blur(8px) saturate(1.15);
+    -webkit-backdrop-filter: blur(8px) saturate(1.15);
+}
+body[data-theme="zima"] .m-input {
+    background: rgba(13, 20, 34, .6);
+    border-color: rgba(169, 214, 245, .3);
+}
+
+/* Halo de glace sur les boutons principaux. */
+body[data-theme="zima"] .m-btn--solid {
+    box-shadow: 0 0 14px rgba(169, 214, 245, .22);
+}
+
+/* Congère de neige en bas du bandeau du set. */
+body[data-theme="zima"] .m-setband .m-setband__snow {
+    background: linear-gradient(180deg, transparent 60%, rgba(226, 240, 255, .22) 100%);
+}
+
 @media (prefers-reduced-motion: reduce) {
     body[data-theme="zima"]::before,
     body[data-theme="zima"]::after,
     .m-setband__snow::before,
     .m-setband__snow::after,
-    #m-set-grid { animation: none; }
+    #m-set-grid,
+    .xmas-lights { animation: none; }
 }
 
 /* Un booster ne ressemble pas à un article de boutique : il est fermé. */
