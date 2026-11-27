@@ -1045,6 +1045,15 @@ function isGamemaster(role, uid, adminUid) {
    On reprend la structure telle quelle : elle est éprouvée, et elle a le bon
    goût de garantir du brillant à chaque ouverture. */
 const TCG = {
+    /* Thèmes de la page Collection. Le thème actif est choisi par le maître
+       du jeu et stocké SUR le set : il s'applique à tout le monde et suit le
+       set dans les archives. « zima » habille la page avec l'artwork hivernal
+       de la collection (Zima.jpg). */
+    THEMES: [
+        { key: 'classic', label: 'Classique (or)' },
+        { key: 'zima', label: '❄ Zima — hiver' }
+    ],
+
     /* Quatorze cartes, comme un booster Riftbound. Le quatorzième emplacement
        y est un jeton ; nous n'avons pas de jetons, il devient une commune de
        plus. */
@@ -1622,6 +1631,12 @@ function tcgCurrentSet(tcg) {
     return node ? Object.assign({ id }, node) : null;
 }
 
+/* Un thème vaut une clé connue de TCG.THEMES — rien d'autre ne passe,
+   surtout pas une valeur lue en base. */
+function tcgNormalizeTheme(value) {
+    return (TCG.THEMES || []).some(theme => theme.key === value) ? value : null;
+}
+
 /* Suppression administrative d'un set live. Le plan est calculé à partir de
    l'instantané affiché pour pouvoir annoncer exactement l'impact avant
    confirmation. Supprimer le set actif remet toute la collection live à zéro ;
@@ -1887,6 +1902,7 @@ function tcgArchiveSnapshot(tcg) {
     return {
         setId: setId,
         setName: set.name || 'Set archivé',
+        theme: tcgNormalizeTheme(set.theme) || 'classic',
         setCreatedAt: Number(set.ts) || Number(set.createdAt) || 0,
         setCards: set.cards || {},
         cards: cards
@@ -1908,6 +1924,7 @@ function tcgArchiveView(historyEntry, uid) {
         set: {
             id: archive.setId || '',
             name: archive.setName || (historyEntry.name ? 'Set · ' + historyEntry.name : 'Set archivé'),
+            theme: tcgNormalizeTheme(archive.theme) || 'classic',
             createdAt: Number(archive.setCreatedAt) || 0
         },
         setCards: archive.setCards || {},

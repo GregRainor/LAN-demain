@@ -1168,6 +1168,7 @@ button[data-goto]:disabled { cursor: not-allowed; }
     content: "";
     position: absolute;
     inset: 0;
+    z-index: 0;
     background-image: var(--tcg-art, none);
     background-size: cover;
     background-position: center 30%;
@@ -1179,12 +1180,13 @@ button[data-goto]:disabled { cursor: not-allowed; }
     content: "";
     position: absolute;
     inset: 0;
+    z-index: 0;
     background: linear-gradient(180deg, rgba(9, 10, 16, 0.45), rgba(9, 10, 16, 0.88));
     opacity: 0;
     transition: opacity 0.5s ease;
     pointer-events: none;
 }
-.m-setband > * { position: relative; }
+.m-setband > *:not(.m-setband__snow) { position: relative; z-index: 2; }
 .m-setband__milestone { margin: 6px 0 0; font-size: 0.8rem; color: var(--gold); }
 .m-screen[data-screen="cartes"][data-tcg-theme="zima"] .m-setband::before { opacity: 0.85; }
 .m-screen[data-screen="cartes"][data-tcg-theme="zima"] .m-setband::after { opacity: 1; }
@@ -1200,6 +1202,54 @@ button[data-goto]:disabled { cursor: not-allowed; }
     --gold-a30: rgba(169, 214, 245, .3);
     --gold-a50: rgba(169, 214, 245, .5);
     --tcg-art: url("Zima.jpg");
+}
+
+/* --- Animations de l'écran Cartes, dans la DA du site ------------------- */
+
+/* Chute de neige en CSS pur sur le bandeau du set (thème « zima »). */
+.m-setband .m-setband__snow {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    overflow: hidden;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.6s ease;
+}
+.m-screen[data-screen="cartes"][data-tcg-theme="zima"] .m-setband .m-setband__snow { opacity: 1; }
+.m-setband__snow::before,
+.m-setband__snow::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+        radial-gradient(2px 2px at 20px 30px, rgba(255, 255, 255, .9), transparent 65%),
+        radial-gradient(1.5px 1.5px at 66px 84px, rgba(255, 255, 255, .7), transparent 65%),
+        radial-gradient(2px 2px at 120px 52px, rgba(255, 255, 255, .8), transparent 65%),
+        radial-gradient(1px 1px at 150px 120px, rgba(255, 255, 255, .6), transparent 65%);
+    background-size: 180px 200px;
+    animation: m-snowfall 8s linear infinite;
+}
+.m-setband__snow::after {
+    background-size: 260px 280px;
+    animation: m-snowfall-b 13s linear infinite;
+    animation-delay: -5s;
+    opacity: .7;
+}
+@keyframes m-snowfall { to { background-position: 180px 200px; } }
+@keyframes m-snowfall-b { to { background-position: 260px 280px; } }
+
+/* La grille monte doucement à l'arrivée. */
+#m-set-grid { animation: m-rise 380ms ease both; }
+@keyframes m-rise {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .m-setband__snow::before,
+    .m-setband__snow::after,
+    #m-set-grid { animation: none; }
 }
 
 /* Un booster ne ressemble pas à un article de boutique : il est fermé. */

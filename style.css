@@ -5894,6 +5894,7 @@ select.luxury-input option:disabled {
 .tcg-hero__art {
     position: absolute;
     inset: 0;
+    z-index: 0;
     background-image: var(--tcg-art, none);
     background-size: cover;
     background-position: center 30%;
@@ -5910,6 +5911,7 @@ select.luxury-input option:disabled {
 #lan-tcg[data-tcg-theme="zima"] .tcg-hero__art { opacity: 0.9; }
 .tcg-hero__inner {
     position: relative;
+    z-index: 2;
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
@@ -5979,6 +5981,67 @@ select.luxury-input option:disabled {
     --accent-a40: rgba(169, 214, 245, 0.4);
     --accent-a60: rgba(169, 214, 245, 0.6);
     --tcg-art: url("Zima.jpg");
+}
+
+/* --- Animations du hero Collection, dans la DA du site ------------------- */
+
+/* L'artwork dérive lentement (Ken Burns) quand le thème l'affiche. */
+#lan-tcg[data-tcg-theme="zima"] .tcg-hero__art {
+    animation: tcg-art-drift 26s ease-in-out infinite alternate;
+}
+@keyframes tcg-art-drift {
+    from { transform: scale(1); }
+    to { transform: scale(1.08); }
+}
+
+/* Chute de neige en CSS pur : deux couches de flocons, au-dessus de
+   l'artwork et sous le contenu. Boucle parfaitement carrée (une tuile). */
+.tcg-hero__snow {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    overflow: hidden;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.6s ease;
+}
+#lan-tcg[data-tcg-theme="zima"] .tcg-hero__snow { opacity: 1; }
+.tcg-hero__snow::before,
+.tcg-hero__snow::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+        radial-gradient(2px 2px at 24px 36px, rgba(255, 255, 255, 0.9), transparent 65%),
+        radial-gradient(1.5px 1.5px at 78px 96px, rgba(255, 255, 255, 0.7), transparent 65%),
+        radial-gradient(2.5px 2.5px at 132px 58px, rgba(255, 255, 255, 0.8), transparent 65%),
+        radial-gradient(1px 1px at 170px 140px, rgba(255, 255, 255, 0.6), transparent 65%),
+        radial-gradient(2px 2px at 52px 170px, rgba(255, 255, 255, 0.75), transparent 65%),
+        radial-gradient(1.5px 1.5px at 110px 195px, rgba(255, 255, 255, 0.65), transparent 65%);
+    background-size: 200px 220px;
+    animation: tcg-snowfall 9s linear infinite;
+}
+.tcg-hero__snow::after {
+    background-size: 320px 340px;
+    animation: tcg-snowfall-b 15s linear infinite;
+    animation-delay: -7s;
+    opacity: 0.75;
+}
+@keyframes tcg-snowfall { to { background-position: 200px 220px; } }
+@keyframes tcg-snowfall-b { to { background-position: 320px 340px; } }
+
+/* La grille monte doucement à l'arrivée, avec la courbe de easing du site. */
+#tcg-set-grid { animation: tcg-rise 380ms cubic-bezier(0.22, 0.8, 0.24, 1) both; }
+@keyframes tcg-rise {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #lan-tcg[data-tcg-theme="zima"] .tcg-hero__art,
+    .tcg-hero__snow::before,
+    .tcg-hero__snow::after,
+    #tcg-set-grid { animation: none; }
 }
 
 /* La Signature dans la révélation : l'illustration a été dessinée pour cette

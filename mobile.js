@@ -4865,10 +4865,10 @@ function renderCartes() {
        rappel d'accueil et la pastille de « Plus » suffisent. */
     if (currentScreen !== 'cartes') return;
 
-    applyMobileTcgTheme();
+    const view = selectedMobileTcgView(liveView.uid);
+    applyMobileTcgTheme(view);
     renderMobileTcgSetSelector(liveView.uid);
     renderMobileTcgSetAdmin();
-    const view = selectedMobileTcgView(liveView.uid);
     const archived = view.archived === true;
     const finished = !archived && state.settings.lanFinished === true;
     setMobileCollectionMode(archived, finished);
@@ -4893,6 +4893,8 @@ function renderCartes() {
 function renderSetBand(view, archived, finished) {
     const band = $('m-set-band');
     band.innerHTML = '';
+    /* Couche de neige, visible seulement avec le thème « zima ». */
+    band.appendChild(el('div', 'm-setband__snow'));
 
     if (!view.set) {
         band.appendChild(el('p', 'm-setband__title', 'Pas encore de set'));
@@ -4949,6 +4951,10 @@ function renderMintPanel(view) {
        repartirait sur un set neuf alors que la soirée est lancée. */
     $('m-mint-set').style.display = view.set ? 'none' : 'block';
     $('m-mint-set').disabled = !pool;
+    /* Le sélecteur de thème reflète celui du set en cours, et sert de choix
+       par défaut à la création. */
+    const mintTheme = $('m-mint-theme');
+    if (mintTheme) mintTheme.value = (view.set && tcgNormalizeTheme(view.set.theme)) || 'zima';
     /* La soirée close, les collections sont archivées : on ne propose plus de
        tout jeter pour recomposer. */
     $('m-remint-set').style.display = (view.set && !state.settings.lanFinished) ? 'block' : 'none';
@@ -5199,10 +5205,13 @@ async function mintSet(force) {
         if (!count) { showToast('Aucun jeu illustrable : rien à composer.', 'error'); return; }
 
         const ref = db.ref('lan/tcg/sets').push();
+        /* Le thème part avec le set : il s'appliquera à tout le monde. */
+        const mintTheme = tcgNormalizeTheme($('m-mint-theme') && $('m-mint-theme').value) || 'zima';
         return ref.set({
             name: 'Set de la LAN ' + (fresh.settings.lanName || 'LAN Demain'),
             ts: firebase.database.ServerValue.TIMESTAMP,
             by: user.uid,
+            theme: mintTheme,
             // Combien de bibliothèques comptaient ce jour-là : sans ce nombre,
             // « possédé par 4 joueurs » ne veut plus rien dire six mois après.
             libraries: pool.libraries,
@@ -5725,17 +5734,20 @@ const openRarities = new Set(['signature', 'showcase', 'epic', 'rare']);
 const expandedRarities = new Set();
 const M_TCG_GROUP_PAGE = 18;
 let mTcgCompact = false;
-/* Thème de l'écran Cartes : « classic » (l'or habituel) ou « zima », qui
-   habille l'écran avec l'artwork hivernal de la collection. Persisté, et
-   partagé avec le bureau (même clé localStorage). */
-const M_TCG_THEMES = [
-    { key: 'classic', label: 'Classique (or)' },
-    { key: 'zima', label: '❄ Zima — hiver' }
-];
+/* Thème de l'écran Cartes. Le maître du jeu le choisit et il est stocké SUR
+   le set : il s'applique à tout le monde et suit le set dans les archives.
+   Sans set, on retombe sur le choix local persisté (clé partagée avec le
+   bureau). */
 let mTcgTheme = 'classic';
-try { mTcgTheme = localStorage.getItem('lan-tcg-theme') || 'classic'; } catch (err) { /* stockage indisponible */ }
-if (!M_TCG_THEMES.some(theme => theme.key === mTcgTheme)) mTcgTheme = 'classic';
-function applyMobileTcgTheme() {
+function resolveMobileTcgTheme(view) {
+    const fromSet = view && view.set && tcgNormalizeTheme(view.set.theme);
+    if (fromSet) return fromSet;
+    let pref = null;
+    try { pref = localStorage.getItem('lan-tcg-theme'); } catch (err) { /* stockage indisponible */ }
+    return tcgNormalizeTheme(pref) || 'classic';
+}
+function applyMobileTcgTheme(view) {
+    mTcgTheme = resolveMobileTcgTheme(view);
     const screen = document.querySelector('.m-screen[data-screen="cartes"]');
     if (screen) screen.setAttribute('data-tcg-theme', mTcgTheme);
     const density = $('m-density-btn');
@@ -5747,16 +5759,25 @@ function applyMobileTcgTheme() {
 }
 
 $('m-theme-btn').addEventListener('click', () => {
+    const view = selectedMobileTcgView((state.user && state.user.uid) || '');
     openSheet('Thème de la collection', body => {
         const list = el('div', 'm-theme-list');
-        M_TCG_THEMES.forEach(theme => {
+        TCG.THEMES.forEach(theme => {
             const btn = el('button', 'm-btn m-btn--full'
                 + (theme.key === mTcgTheme ? ' m-btn--solid' : ' m-btn--quiet'),
                 theme.label + (theme.key === mTcgTheme ? ' ✓' : ''));
             btn.addEventListener('click', () => {
-                mTcgTheme = theme.key;
-                try { localStorage.setItem('lan-tcg-theme', mTcgTheme); } catch (err) { /* stockage indisponible */ }
-                applyMobileTcgTheme();
+                const next = tcgNormalizeTheme(theme.key) || 'classic';
+                if (state.isGamemaster && view.set && view.set.id) {
+                    /* Le thème vit sur le set : tout le monde le reçoit en direct. */
+                    db.ref('lan/tcg/sets/' + view.set.id + '/theme').set(next)
+                        .then(() => showToast('Thème du set pour tout le monde : ' + next, 'success'))
+                        .catch(err => showToast(tcgWriteError(err), 'error'));
+                } else {
+                    mTcgTheme = next;
+                    try { localStorage.setItem('lan-tcg-theme', next); } catch (err) { /* stockage indisponible */ }
+                    applyMobileTcgTheme(view);
+                }
                 closeSheet();
             });
             list.appendChild(btn);

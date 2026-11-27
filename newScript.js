@@ -10066,12 +10066,12 @@ document.addEventListener('DOMContentLoaded', () => {
            Le badge du menu, lui, se met à jour dans tous les cas. */
         const visible = panel.offsetParent !== null;
         const liveView = tcgView();
-        applyTcgTheme();
+        const view = selectedTcgView(user.uid);
+        applyTcgTheme(view);
         if (!visible) { renderTcgBadge(liveView); return; }
 
         renderTcgSetSelector(user.uid);
         renderTcgSetAdmin();
-        const view = selectedTcgView(user.uid);
         const archived = view.archived === true;
         const finished = !archived && globalSettings.lanFinished === true;
         setCollectionMode(panel, archived, finished);
@@ -10301,6 +10301,10 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('btn-reset-player-cards').style.display =
             (view.set && !globalSettings.lanFinished) ? 'inline-block' : 'none';
         document.getElementById('btn-debug-pack').disabled = !view.set;
+        /* Le sélecteur de thème reflète celui du set en cours, et sert de
+           choix par défaut à la création. */
+        const mintTheme = document.getElementById('tcg-mint-theme');
+        if (mintTheme) mintTheme.value = (view.set && tcgNormalizeTheme(view.set.theme)) || 'zima';
         // Sans set, il n'y a pas de Signature à illustrer.
         document.getElementById('btn-signature-art').style.display =
             view.set ? 'inline-block' : 'none';
@@ -10462,10 +10466,13 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!count) { showToast('Aucun jeu illustrable : rien à composer.', 'error'); return; }
 
         const ref = db.ref('lan/tcg/sets').push();
+        /* Le thème part avec le set : il s'appliquera à tout le monde. */
+        const mintTheme = tcgNormalizeTheme(document.getElementById('tcg-mint-theme')?.value) || 'zima';
         ref.set({
             name: `Set de la LAN ${fresh.settings.lanName || 'LAN Demain'}`,
             ts: firebase.database.ServerValue.TIMESTAMP,
             by: user.uid,
+            theme: mintTheme,
             // Combien de bibliothèques comptaient ce jour-là : sans ce nombre,
             // « possédé par 4 joueurs » ne veut plus rien dire six mois après.
             libraries: pool.libraries,
@@ -10908,22 +10915,26 @@ document.addEventListener('DOMContentLoaded', () => {
     const expandedRarities = new Set();
     const TCG_GROUP_PAGE = 24;
     let tcgCompact = false;
-    /* Thème de la page Collection : « classic » (l'or habituel) ou « zima »,
-       qui habille la page avec l'artwork hivernal de la collection. */
-    const TCG_THEMES = [
-        { key: 'classic', label: 'Classique (or)' },
-        { key: 'zima', label: '❄ Zima — hiver' }
-    ];
+    /* Thème de la page Collection. Le maître du jeu le choisit et il est
+       stocké SUR le set : il s'applique à tout le monde, en direct, et suit
+       le set dans les archives. Sans set (ou sans thème posé), on retombe
+       sur le choix local persisté. */
     let tcgTheme = 'classic';
-    try { tcgTheme = localStorage.getItem('lan-tcg-theme') || 'classic'; } catch (err) { /* stockage indisponible */ }
-    if (!TCG_THEMES.some(theme => theme.key === tcgTheme)) tcgTheme = 'classic';
-    function applyTcgTheme() {
+    function resolveTcgTheme(view) {
+        const fromSet = view && view.set && tcgNormalizeTheme(view.set.theme);
+        if (fromSet) return fromSet;
+        let pref = null;
+        try { pref = localStorage.getItem('lan-tcg-theme'); } catch (err) { /* stockage indisponible */ }
+        return tcgNormalizeTheme(pref) || 'classic';
+    }
+    function applyTcgTheme(view) {
+        tcgTheme = resolveTcgTheme(view);
         const panel = document.getElementById('lan-tcg');
         if (panel) panel.setAttribute('data-tcg-theme', tcgTheme);
         const select = document.getElementById('tcg-theme-select');
         if (select) {
             if (!select.options.length) {
-                TCG_THEMES.forEach(theme => {
+                TCG.THEMES.forEach(theme => {
                     const option = document.createElement('option');
                     option.value = theme.key;
                     option.textContent = theme.label;
@@ -10931,6 +10942,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             }
             select.value = tcgTheme;
+            /* Avec un set en cours, seul le maître du jeu peut changer le thème :
+               il s'applique à tous. Sans set, chacun règle le sien en local. */
+            const setLocked = !!(view && view.set);
+            select.disabled = setLocked && !window.currentUserIsGamemaster;
+            select.title = setLocked
+                ? (select.disabled ? 'Thème choisi par le maître du jeu pour ce set' : 'Changer le thème du set pour tout le monde')
+                : 'Thème local de la page Collection';
         }
         const density = document.getElementById('tcg-density-toggle');
         if (density) density.textContent = tcgCompact ? 'Compact' : 'Confort';
@@ -10951,10 +10969,19 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     document.getElementById('tcg-theme-select')?.addEventListener('change', event => {
-        tcgTheme = event.target.value || 'classic';
-        if (!TCG_THEMES.some(theme => theme.key === tcgTheme)) tcgTheme = 'classic';
-        try { localStorage.setItem('lan-tcg-theme', tcgTheme); } catch (err) { /* stockage indisponible */ }
-        applyTcgTheme();
+        const next = tcgNormalizeTheme(event.target.value) || 'classic';
+        const view = selectedTcgView(auth.currentUser && auth.currentUser.uid);
+        if (window.currentUserIsGamemaster && view.set && view.set.id) {
+            /* Le thème vit sur le set : l'écriture est réappliquée chez tout le
+               monde en direct via le watcher lan/tcg. */
+            db.ref('lan/tcg/sets/' + view.set.id + '/theme').set(next)
+                .then(() => showToast('Thème du set pour tout le monde : ' + next, 'success'))
+                .catch(err => showToast(tcgWriteError(err), 'error'));
+            return;
+        }
+        tcgTheme = next;
+        try { localStorage.setItem('lan-tcg-theme', next); } catch (err) { /* stockage indisponible */ }
+        applyTcgTheme(view);
     });
     document.getElementById('tcg-density-toggle')?.addEventListener('click', () => {
         tcgCompact = !tcgCompact;

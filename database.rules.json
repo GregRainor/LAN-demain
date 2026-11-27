@@ -144,6 +144,9 @@
             "name": {
               ".validate": "newData.isString() && newData.val().length <= 300"
             },
+            "theme": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 20)"
+            },
             "cards": {
               "$game_key": {
                 ".validate": "newData.hasChildren(['name', 'rarity'])",
