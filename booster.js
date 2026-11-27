@@ -69,15 +69,26 @@ const LanBooster = (() => {
             element.classList.add(mobile ? 'm-tcard--reveal' : 'tcard--reveal');
             flip.replaceChildren(element); flip.className = cls('flip') + ' is-in is-' + card.rarity;
             const rare = rarityIndex(card.rarity) <= rarityIndex('rare');
+            /* Thèmes hiver : l'unboxing devient un effet de Noël gradué par
+               rareté (flocons blancs, anneau de givre, tempête de neige pour
+               la Signature) — le rendu précis est en CSS, scoped sur le body. */
+            const winter = document.body.matches(':is([data-theme="zima"], [data-theme="noel"])');
             if (rare && !silent && !LanUI.reduced()) {
                 node('burst').className = cls('burst') + ' is-firing is-' + card.rarity;
-                if (rarityIndex(card.rarity) <= rarityIndex('epic')) node('rays').className = cls('rays') + ' is-firing is-' + card.rarity;
-                const amount = card.rarity === 'signature' ? 14 : card.rarity === 'showcase' ? 10 : 6;
+                if (rarityIndex(card.rarity) <= rarityIndex(winter ? 'rare' : 'epic')) node('rays').className = cls('rays') + ' is-firing is-' + card.rarity;
+                /* Flash d'écran dès la rare ; la variante par rareté est en CSS. */
+                root.classList.add('is-flash' + (card.rarity === 'signature' ? '-signature' : card.rarity === 'showcase' ? '-showcase' : card.rarity === 'epic' ? '-epic' : ''));
+                const amount = winter
+                    ? (card.rarity === 'signature' ? 26 : card.rarity === 'showcase' ? 18 : card.rarity === 'rare' ? 12 : 8)
+                    : (card.rarity === 'signature' ? 14 : card.rarity === 'showcase' ? 10 : 6);
+                const palette = winter
+                    ? { rare: '#cfe4ff', epic: '#b79dff', showcase: '#ffe9a8', signature: '#ffffff' }
+                    : { rare: '#b79dff', epic: '#e6a2ff', showcase: '#ffd76a', signature: '#ffb066' };
                 for (let i = 0; i < amount; i++) {
-                    const angle = i / amount * Math.PI * 2, distance = mobile ? 125 : 200;
+                    const angle = i / amount * Math.PI * 2, distance = winter ? (mobile ? 150 : 260) : (mobile ? 125 : 200);
                     const spark = document.createElement('span'); spark.className = cls('spark');
                     spark.style.setProperty('--sx', Math.cos(angle) * distance + 'px'); spark.style.setProperty('--sy', Math.sin(angle) * distance + 'px');
-                    spark.style.setProperty('--spark', { rare: '#b79dff', epic: '#e6a2ff', showcase: '#ffd76a', signature: '#ffb066' }[card.rarity] || '#d4af37'); node('sparks').appendChild(spark);
+                    spark.style.setProperty('--spark', palette[card.rarity] || (winter ? '#eaf4ff' : '#d4af37')); node('sparks').appendChild(spark);
                 }
             }
             if (!silent) { Sfx.reveal(card.rarity); LanCardEffects.sweep(element, { duration: 350 }); }
