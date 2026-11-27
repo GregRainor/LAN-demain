@@ -4925,14 +4925,15 @@ function renderMintPanel(view) {
 
     const summary = $('m-mint-state');
     const pool = setPoolSize();
+    const votedCount = (state.scores || []).filter(game => game && Number(game.score) > 0).length;
     if (!view.set) {
         summary.textContent = pool
-            ? 'Aucun set. ' + pool + ' jeux connus (votes + bibliothèques Steam) attendent de devenir des cartes.'
+            ? 'Aucun set. ' + pool + ' jeux connus (' + votedCount + ' votés cette ronde, le reste des bibliothèques Steam) attendent de devenir des cartes.'
             : 'Aucun set, et aucun jeu connu pour en composer un.';
     } else {
         const count = Object.keys(view.setCards).length;
         summary.textContent = 'Set en cours : « ' + view.set.name + ' », ' + count + ' cartes. '
-            + pool + ' jeux connus aujourd\'hui.';
+            + pool + ' jeux connus aujourd\'hui (' + votedCount + ' votés cette ronde).';
     }
     /* Le set existe déjà : le bouton principal refuse, et c'est un second
        bouton, explicite, qui permet d'en recomposer un. Recréer sans le vouloir
