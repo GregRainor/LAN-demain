@@ -1009,6 +1009,7 @@
                         <nav class="desktop-subnav desktop-subnav--shop" aria-label="Écrans de la boutique">
                             <button type="button" class="desktop-subnav__item active" data-pane="carte">La carte</button>
                             <button type="button" class="desktop-subnav__item" data-pane="registre">Le registre<b id="shop-pane-requests-badge"></b></button>
+                            <button type="button" class="desktop-subnav__item" data-pane="paris">🎰 Paris</button>
                         </nav>
 
                         <!-- Les postes du maître du jeu ne concernent qu'une personne
@@ -1112,6 +1113,22 @@
                                 </div>
                             </div>
                         </div><!-- /registre -->
+
+                        <!-- Les paris de złotys vivent dans leur propre volet :
+                             tout le monde propose et mise, seul le maître du jeu
+                             tranche. -->
+                        <div class="pane" data-pane="paris" hidden>
+                            <div class="luxury-panel" style="padding: 25px; margin-bottom: 25px;">
+                                <div class="panel-head">
+                                    <h3 class="section-title" style="margin: 0;">🎰 Paris en złotys</h3>
+                                    <button type="button" id="btn-open-bet" class="gold-link-btn">+ Lancer un pari</button>
+                                </div>
+                                <p class="panel-section__hint">Proposez une question et 2 à 4 options : le maître du jeu la valide,
+                                    tout le monde mise des złotys, et le verdict redistribue le pot aux gagnants.
+                                    Une mise est réservée dès qu'elle est posée, et n'est débitée qu'au verdict.</p>
+                                <div id="shop-bets" class="stack stack--sm"></div>
+                            </div>
+                        </div><!-- /paris -->
                     </div>
 
                     <!-- Subview: Collection (le jeu de cartes de la soirée)
