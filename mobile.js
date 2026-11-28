@@ -3936,6 +3936,147 @@ function renderMobileDuels() {
     });
 }
 
+function openMobileBetComposer() {
+    openSheet('Lancer un pari', (body) => {
+        const title = el('input', 'm-input');
+        title.placeholder = 'La question du pari (ex : qui gagne le tournoi ?)';
+        body.appendChild(title);
+
+        const optionsBox = el('div', 'm-section');
+        const optionInputs = [];
+        function addOption(value) {
+            const input = el('input', 'm-input');
+            input.placeholder = `Option ${optionInputs.length + 1}`;
+            if (value) input.value = value;
+            optionInputs.push(input);
+            optionsBox.appendChild(input);
+        }
+        addOption();
+        addOption();
+        body.appendChild(optionsBox);
+
+        const addBtn = el('button', 'm-btn m-btn--quiet m-btn--sm', '+ Option');
+        addBtn.addEventListener('click', () => { if (optionInputs.length < 4) addOption(); });
+        body.appendChild(addBtn);
+
+        const submit = el('button', 'm-btn m-btn--solid m-btn--full', 'Proposer au maître du jeu');
+        submit.addEventListener('click', () => {
+            const user = state.user;
+            if (!user) return;
+            const q = title.value.trim();
+            const labels = optionInputs.map(i => i.value.trim()).filter(Boolean).slice(0, 4);
+            if (q.length < 3) { showToast('Un titre de 3 caractères minimum.', 'error'); return; }
+            if (labels.length < 2) { showToast('Il faut au moins deux options.', 'error'); return; }
+            LanRuntime.sendCommand(user, state.settings, 'bet-create', { title: q, options: labels })
+                .then(() => { closeSheet(); showToast('Pari proposé au maître du jeu !', 'success'); })
+                .catch(e => showToast('Erreur : ' + e.message, 'error'));
+        });
+        body.appendChild(submit);
+    });
+}
+
+function renderMobileBets() {
+    const user = state.user;
+    const mount = $('m-bets');
+    if (!user || !mount) return;
+    mount.innerHTML = '';
+    const isGm = !!state.isGamemaster;
+    const rows = economyBets(state.economy);
+    if (!rows.length) {
+        mount.appendChild(emptyState('Aucun pari pour l’instant. Lancez le premier !'));
+        return;
+    }
+    rows.slice(0, 10).forEach(bet => {
+        const card = el('article', 'm-card');
+        const top = el('div', 'm-card__top');
+        top.appendChild(el('h3', 'm-card__title', bet.title || 'Pari'));
+        const stakes = Object.values(bet.bets || {});
+        const pot = stakes.reduce((s, x) => s + (Number(x && x.amount) || 0), 0);
+        top.appendChild(el('span', 'm-price', formatPoints(pot) + ' zł au pot'));
+        card.appendChild(top);
+        const statusLabel = { pending: 'en attente de validation', open: 'mises ouvertes', resolved: 'tranché', rejected: 'refusé', cancelled: 'annulé' }[bet.status] || bet.status;
+        const mine = (bet.bets || {})[user.uid];
+        let meta = (bet.proposerName || playerName(bet.proposerUid)) + ' · ' + statusLabel;
+        if (bet.status === 'resolved') meta += ' · 🏆 ' + (bet.resolvedOptionLabel || bet.resolvedOption || '');
+        card.appendChild(el('p', 'm-card__meta', meta));
+        if (bet.status === 'open' || bet.status === 'resolved') {
+            const lines = Object.entries(bet.options || {}).map(([key, label]) => {
+                const on = stakes.filter(s => s && s.option === key);
+                const total = on.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+                return `${label} : ${formatPoints(total)} zł (${on.length})` + (mine && mine.option === key ? ` · votre mise ${formatPoints(mine.amount)} zł` : '');
+            });
+            card.appendChild(el('p', 'm-card__meta', lines.join(' — ')));
+        }
+        if (bet.status === 'pending') {
+            if (isGm) {
+                const ok = el('button', 'm-btn m-btn--solid m-btn--sm', 'Valider');
+                ok.addEventListener('click', () => LanRuntime.sendCommand(user, state.settings, 'bet-validate', { betId: bet.id, accepted: true }).catch(e => showToast('Erreur : ' + e.message, 'error')));
+                const ko = el('button', 'm-btn m-btn--quiet m-btn--sm', 'Refuser');
+                ko.addEventListener('click', () => LanRuntime.sendCommand(user, state.settings, 'bet-validate', { betId: bet.id, accepted: false }).catch(e => showToast('Erreur : ' + e.message, 'error')));
+                card.append(ok, ko);
+            } else if (bet.proposerUid === user.uid) {
+                const cancel = el('button', 'm-btn m-btn--quiet m-btn--sm', 'Annuler ma proposition');
+                cancel.addEventListener('click', () => LanRuntime.sendCommand(user, state.settings, 'bet-cancel', { betId: bet.id }).catch(e => showToast('Erreur : ' + e.message, 'error')));
+                card.appendChild(cancel);
+            }
+        } else if (bet.status === 'open') {
+            const form = el('div', 'm-field');
+            let picked = mine && mine.option;
+            Object.entries(bet.options || {}).forEach(([key, label]) => {
+                const lab = el('label');
+                lab.style.cssText = 'display:flex;align-items:center;gap:6px;cursor:pointer;';
+                const radio = document.createElement('input');
+                radio.type = 'radio';
+                radio.name = 'm-bet-opt-' + bet.id;
+                radio.value = key;
+                if (picked === key) radio.checked = true;
+                radio.addEventListener('change', () => { picked = key; });
+                lab.append(radio, document.createTextNode(String(label)));
+                form.appendChild(lab);
+            });
+            if (!picked) {
+                const first = form.querySelector('input[type=radio]');
+                if (first) { first.checked = true; picked = first.value; }
+            }
+            const amount = el('input', 'm-input m-field__price');
+            amount.type = 'number';
+            amount.min = '1';
+            amount.max = '5000';
+            amount.placeholder = 'Mise en zł';
+            form.appendChild(amount);
+            const go = el('button', 'm-btn m-btn--solid m-btn--full', mine ? 'Re-miser' : 'Parier');
+            go.addEventListener('click', () => {
+                const value = Math.floor(Number(amount.value) || 0);
+                if (!picked) { showToast('Choisissez une option.', 'error'); return; }
+                if (value < 1) { showToast('Indiquez une mise (1 zł minimum).', 'error'); return; }
+                if (value > availablePoints(state.economy, user.uid) + (Number(mine && mine.amount) || 0)) {
+                    showToast('Solde disponible insuffisant.', 'error');
+                    return;
+                }
+                LanRuntime.sendCommand(user, state.settings, 'bet-place', { betId: bet.id, option: picked, amount: value })
+                    .then(() => showToast(`Mise de ${formatPoints(value)} zł posée !`, 'success'))
+                    .catch(e => showToast('Erreur : ' + e.message, 'error'));
+            });
+            form.appendChild(go);
+            card.appendChild(form);
+            if (isGm) {
+                Object.entries(bet.options || {}).forEach(([key, label]) => {
+                    const win = el('button', 'm-btn m-btn--quiet m-btn--sm m-btn--full', '🏆 ' + label);
+                    win.addEventListener('click', () => LanRuntime.sendCommand(user, state.settings, 'bet-resolve', { betId: bet.id, option: key }).catch(e => showToast('Erreur : ' + e.message, 'error')));
+                    card.appendChild(win);
+                });
+            }
+        } else if (bet.status === 'resolved' && mine) {
+            const won = mine.option === bet.resolvedOption;
+            const delta = won
+                ? ((betSettlement(bet).payouts.find(p => p.uid === user.uid) || {}).prize || 0)
+                : -(Number(mine.amount) || 0);
+            card.appendChild(el('p', 'm-card__meta', won ? `🏆 +${formatPoints(delta)} zł gagnés !` : `💸 ${formatPoints(-delta)} zł perdus.`));
+        }
+        mount.appendChild(card);
+    });
+}
+
 function renderBoutique() {
     const uid = state.user && state.user.uid;
     if (!uid) return;
@@ -3966,6 +4107,7 @@ function renderBoutique() {
     renderMyPurchases();
     renderMobileInventory();
     renderMobileDuels();
+    renderMobileBets();
     renderShopList();
     renderShopLeaderboard();
     renderShopFeed();
@@ -4549,6 +4691,8 @@ function renderShopFeed() {
 }
 
 /* ---------- Tenue de la boutique (maître du jeu) ---------- */
+
+$('m-bet-new').addEventListener('click', openMobileBetComposer);
 
 $('m-shop-new').addEventListener('click', () => {
     openSheet('Ajouter un article', (body) => {

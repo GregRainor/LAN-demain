@@ -157,6 +157,7 @@ function newLanResetUpdates(newRoundId, newName) {
         'economy/ticks': null,
         'economy/purchases': null,
         'economy/duels': null,
+        'economy/bets': null,
         'economy/commands': null,
         'economy/frozenAt': null,
         'tcg/frozenAt': null,
@@ -906,7 +907,7 @@ function pendingSpend(economy, uid) {
 
 /* Ce que le joueur peut réellement engager maintenant. */
 function availablePoints(economy, uid) {
-    return economyBalance(economy, uid) - pendingSpend(economy, uid) - duelReservedSpend(economy, uid);
+    return economyBalance(economy, uid) - pendingSpend(economy, uid) - duelReservedSpend(economy, uid) - betReservedSpend(economy, uid);
 }
 
 /* Une mise n'est débitée qu'au verdict, mais elle cesse d'être disponible dès
@@ -923,6 +924,58 @@ function duelReservedSpend(economy, uid) {
             && (duel.challengerUid === uid || duel.opponentUid === uid)) total += wager;
     });
     return total;
+}
+
+/* Une mise de pari n'est débitée qu'au verdict, mais elle cesse d'être
+   disponible dès qu'elle est posée sur un pari ouvert : la réserver évite
+   de la dépenser deux fois. */
+function betReservedSpend(economy, uid) {
+    const bets = (economy && economy.bets) || {};
+    let total = 0;
+    Object.values(bets).forEach(bet => {
+        if (!bet || !uid || bet.status !== 'open') return;
+        const mine = bet.bets && bet.bets[uid];
+        if (mine) total += Math.max(0, Number(mine.amount) || 0);
+    });
+    return total;
+}
+
+/* Tous les paris de la LAN, triés du plus récent au plus ancien. */
+function economyBets(economy) {
+    return Object.entries((economy && economy.bets) || {})
+        .map(([id, bet]) => Object.assign({ id: id }, bet))
+        .filter(bet => bet && bet.proposerUid && bet.options)
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+/* Règlement d'un pari tranché : les perdants perdent leur mise, les
+   gagnants récupèrent la leur plus une part du pot perdant au prorata de
+   leur mise gagnante. Les złotys restent entiers : le reste de la division
+   est distribué un par un aux premiers gagnants. */
+function betSettlement(bet) {
+    const stakes = Object.entries((bet && bet.bets) || {})
+        .map(([uid, stake]) => ({
+            uid: uid,
+            option: stake && stake.option,
+            amount: Math.max(0, Math.floor(Number(stake && stake.amount) || 0))
+        }))
+        .filter(stake => stake.amount > 0);
+    const pot = stakes.reduce((sum, stake) => sum + stake.amount, 0);
+    const winners = stakes.filter(stake => stake.option === bet.resolvedOption);
+    const winPot = winners.reduce((sum, stake) => sum + stake.amount, 0);
+    const losePot = pot - winPot;
+    let remainder = losePot;
+    const payouts = winners.map(stake => {
+        const share = winPot > 0 ? Math.floor(losePot * stake.amount / winPot) : 0;
+        remainder -= share;
+        return { uid: stake.uid, stake: stake.amount, share: share, prize: stake.amount + share };
+    });
+    for (const payout of payouts) {
+        if (remainder <= 0) break;
+        payout.prize += 1;
+        remainder -= 1;
+    }
+    return { stakes: stakes, pot: pot, winPot: winPot, losePot: losePot, payouts: payouts };
 }
 
 function economyDuels(economy) {
@@ -3619,4 +3672,4 @@ function readLanArchive(entry) {
 }
 
 // Même logique métier dans les commandes serveur, sans dépendance navigateur.
-if (typeof module !== "undefined" && module.exports) module.exports = { economyBalance, availablePoints, itemStockLeft, isInventoryCatalogItem, tcgReplay, tradeStillValid, tcgTrades, tcgArchiveSnapshot, lanRecapHighlights, newLanResetUpdates, voteHistoryKey, lanPhase, lanPhaseFlags, buildLanSnapshot, readLanArchive, snapshotParticipants, voterIds, attendanceAwardId, XP, xpTotal, lanTitles, closureAchievements, achievementAwardId, isXpAwardRevoked };
+if (typeof module !== "undefined" && module.exports) module.exports = { economyBalance, availablePoints, betReservedSpend, economyBets, betSettlement, itemStockLeft, isInventoryCatalogItem, tcgReplay, tradeStillValid, tcgTrades, tcgArchiveSnapshot, lanRecapHighlights, newLanResetUpdates, voteHistoryKey, lanPhase, lanPhaseFlags, buildLanSnapshot, readLanArchive, snapshotParticipants, voterIds, attendanceAwardId, XP, xpTotal, lanTitles, closureAchievements, achievementAwardId, isXpAwardRevoked };

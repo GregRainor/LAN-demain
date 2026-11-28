@@ -7948,6 +7948,175 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    /* --- Paris de złotys ---------------------------------------------------- */
+
+    function sendBetCommand(kind, payload) {
+        const user = auth.currentUser;
+        if (!user) return Promise.reject(new Error('Connexion requise.'));
+        return LanRuntime.sendCommand(user, globalSettings, kind, payload)
+            .catch(err => { showToast('Erreur : ' + err.message, 'error'); throw err; });
+    }
+
+    function openBetComposer() {
+        const user = auth.currentUser;
+        if (!user) return;
+        openFormModal({
+            title: '🎰 Lancer un pari',
+            intro: 'Votre question part en validation chez le maître du jeu. Une fois le pari ouvert, chacun mise des złotys sur une option ; au verdict, les gagnants se partagent le pot.',
+            submitLabel: 'Proposer',
+            fields: [
+                { key: 'title', type: 'text', label: 'Question du pari', placeholder: 'Ex : Qui remporte le tournoi ?' },
+                { key: 'option1', type: 'text', label: 'Option 1', placeholder: 'Ex : Greg' },
+                { key: 'option2', type: 'text', label: 'Option 2', placeholder: 'Ex : Dino' },
+                { key: 'option3', type: 'text', label: 'Option 3 (facultative)' },
+                { key: 'option4', type: 'text', label: 'Option 4 (facultative)' }
+            ]
+        }).then(values => {
+            if (!values) return;
+            const title = String(values.title || '').trim();
+            const options = [values.option1, values.option2, values.option3, values.option4]
+                .map(v => String(v || '').trim()).filter(Boolean).slice(0, 4);
+            if (title.length < 3 || options.length < 2) {
+                showToast('Un titre (3 caractères min) et au moins 2 options.', 'error');
+                return;
+            }
+            sendBetCommand('bet-create', { title, options })
+                .then(() => showToast('Pari proposé au maître du jeu !', 'success'));
+        });
+    }
+
+    function renderBets() {
+        if (!shopPaneIsOpen('paris')) return;
+        const user = auth.currentUser;
+        const mount = document.getElementById('shop-bets');
+        if (!user || !mount) return;
+        mount.innerHTML = '';
+        const isGm = !!window.currentUserIsGamemaster;
+        const rows = economyBets(globalEconomy);
+        if (!rows.length) {
+            mount.innerHTML = '<p class="panel-section__hint">Aucun pari pour l’instant. Lancez le premier !</p>';
+            return;
+        }
+        rows.slice(0, 12).forEach(bet => {
+            const card = document.createElement('div');
+            card.className = 'shop-request';
+            const statusLabel = { pending: 'en attente de validation', open: 'mises ouvertes', resolved: 'tranché', rejected: 'refusé', cancelled: 'annulé' }[bet.status] || bet.status;
+            const stakes = Object.values(bet.bets || {});
+            const pot = stakes.reduce((sum, s) => sum + (Number(s && s.amount) || 0), 0);
+            const mine = (bet.bets || {})[user.uid];
+            let meta = `proposé par ${escapeHtml(bet.proposerName || playerLabel(bet.proposerUid))} · ${statusLabel}`;
+            if (bet.status === 'resolved') meta += ` · 🏆 ${escapeHtml(bet.resolvedOptionLabel || bet.resolvedOption || '')}`;
+            card.innerHTML = `
+                <div class="shop-card__head">
+                    <h4 class="shop-card__name">${escapeHtml(bet.title || 'Pari')}</h4>
+                    <span class="shop-card__price">${escapeHtml(formatPoints(pot))} zł au pot</span>
+                </div>
+                <p class="shop-card__meta">${meta}</p>`;
+            if (bet.status === 'open' || bet.status === 'resolved') {
+                const lines = Object.entries(bet.options || {}).map(([key, label]) => {
+                    const on = stakes.filter(s => s && s.option === key);
+                    const total = on.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+                    const mineTag = mine && mine.option === key ? ` · votre mise : ${formatPoints(mine.amount)} zł` : '';
+                    return `${escapeHtml(label)} : ${formatPoints(total)} zł (${on.length})${mineTag}`;
+                });
+                const breakdown = document.createElement('p');
+                breakdown.className = 'shop-card__meta';
+                breakdown.textContent = lines.join(' — ');
+                card.appendChild(breakdown);
+            }
+            const actions = document.createElement('div');
+            actions.className = 'shop-card__actions';
+            if (bet.status === 'pending') {
+                if (isGm) {
+                    const ok = document.createElement('button');
+                    ok.className = 'gold-btn';
+                    ok.textContent = 'Valider';
+                    ok.addEventListener('click', () => sendBetCommand('bet-validate', { betId: bet.id, accepted: true }).then(() => showToast('Pari ouvert aux mises !', 'success')));
+                    const ko = document.createElement('button');
+                    ko.className = 'gold-link-btn';
+                    ko.textContent = 'Refuser';
+                    ko.addEventListener('click', () => sendBetCommand('bet-validate', { betId: bet.id, accepted: false }).then(() => showToast('Pari refusé.', 'success')));
+                    actions.append(ok, ko);
+                } else if (bet.proposerUid === user.uid) {
+                    const cancel = document.createElement('button');
+                    cancel.className = 'gold-link-btn';
+                    cancel.textContent = 'Annuler ma proposition';
+                    cancel.addEventListener('click', () => sendBetCommand('bet-cancel', { betId: bet.id }));
+                    actions.appendChild(cancel);
+                }
+            } else if (bet.status === 'open') {
+                const form = document.createElement('div');
+                form.className = 'shop-card__actions';
+                form.style.flexWrap = 'wrap';
+                Object.entries(bet.options || {}).forEach(([key, label]) => {
+                    const lab = document.createElement('label');
+                    lab.style.cssText = 'display:flex;align-items:center;gap:6px;cursor:pointer;';
+                    const radio = document.createElement('input');
+                    radio.type = 'radio';
+                    radio.name = 'bet-opt-' + bet.id;
+                    radio.value = key;
+                    if (mine && mine.option === key) radio.checked = true;
+                    lab.append(radio, document.createTextNode(String(label)));
+                    form.appendChild(lab);
+                });
+                if (!mine) {
+                    const first = form.querySelector('input[type=radio]');
+                    if (first) first.checked = true;
+                }
+                const amount = document.createElement('input');
+                amount.type = 'number';
+                amount.min = '1';
+                amount.max = '5000';
+                amount.className = 'luxury-input shop-field';
+                amount.style.width = '90px';
+                amount.placeholder = 'Mise';
+                const go = document.createElement('button');
+                go.className = 'gold-btn';
+                go.textContent = mine ? 'Re-miser' : 'Parier';
+                go.addEventListener('click', () => {
+                    const picked = form.querySelector('input[type=radio]:checked');
+                    const value = Math.floor(Number(amount.value) || 0);
+                    if (!picked) { showToast('Choisissez une option.', 'error'); return; }
+                    if (value < 1) { showToast('Indiquez une mise (1 zł minimum).', 'error'); return; }
+                    if (value > availablePoints(globalEconomy, user.uid) + (Number(mine && mine.amount) || 0)) {
+                        showToast('Le solde disponible ne couvre pas cette mise.', 'error');
+                        return;
+                    }
+                    sendBetCommand('bet-place', { betId: bet.id, option: picked.value, amount: value })
+                        .then(() => showToast(`Mise de ${formatPoints(value)} zł posée !`, 'success'));
+                });
+                form.append(amount, go);
+                card.appendChild(form);
+                if (isGm) {
+                    Object.entries(bet.options || {}).forEach(([key, label]) => {
+                        const win = document.createElement('button');
+                        win.className = 'gold-link-btn';
+                        win.textContent = '🏆 ' + label;
+                        win.addEventListener('click', () => sendBetCommand('bet-resolve', { betId: bet.id, option: key })
+                            .then(() => showToast('Pari tranché, pot redistribué !', 'success')));
+                        actions.appendChild(win);
+                    });
+                    const cancel = document.createElement('button');
+                    cancel.className = 'gold-link-btn';
+                    cancel.textContent = 'Annuler le pari';
+                    cancel.addEventListener('click', () => sendBetCommand('bet-cancel', { betId: bet.id }));
+                    actions.appendChild(cancel);
+                }
+            } else if (bet.status === 'resolved' && mine) {
+                const won = mine.option === bet.resolvedOption;
+                const delta = won
+                    ? ((betSettlement(bet).payouts.find(p => p.uid === user.uid) || {}).prize || 0)
+                    : -(Number(mine.amount) || 0);
+                const line = document.createElement('p');
+                line.className = 'shop-card__meta';
+                line.textContent = won ? `🏆 Vous avez gagné ${formatPoints(delta)} zł !` : `💸 Vous avez perdu ${formatPoints(-delta)} zł.`;
+                card.appendChild(line);
+            }
+            if (actions.childNodes.length) card.appendChild(actions);
+            mount.appendChild(card);
+        });
+    }
+
     function renderBoutique() {
         const user = auth.currentUser;
         if (!user || !document.getElementById('lan-boutique')) return;
@@ -7993,6 +8162,7 @@ document.addEventListener('DOMContentLoaded', () => {
         renderShopCatalog(user);
         renderInventory();
         renderDuels();
+        renderBets();
         fillGrantSelect();
         updateShopBadge(isGm);
 
@@ -9683,6 +9853,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     /* --- Mettre un article en boutique ----------------------------------- */
+
+    document.getElementById('btn-open-bet')?.addEventListener('click', openBetComposer);
 
     document.getElementById('btn-add-shop-item')?.addEventListener('click', () => {
         const select = document.getElementById('shop-item-category');

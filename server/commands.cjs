@@ -1,6 +1,6 @@
 'use strict';
 const crypto = require('node:crypto');
-const { economyBalance, availablePoints, itemStockLeft, isInventoryCatalogItem, tcgReplay, tradeStillValid, tcgTrades } = require('../core.js');
+const { economyBalance, availablePoints, betSettlement, itemStockLeft, isInventoryCatalogItem, tcgReplay, tradeStillValid, tcgTrades } = require('../core.js');
 const { CommandError } = require('./errors.cjs');
 const fail = (code, message, status) => { throw new CommandError(code, message, status); };
 const id = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -17,6 +17,11 @@ function checkShape(command) {
         'duel-answer': ['duelId', 'accepted'],
         'duel-finish': ['duelId', 'winnerUid'],
         'duel-cancel': ['duelId'],
+        'bet-create': ['title', 'options'],
+        'bet-validate': ['betId', 'accepted'],
+        'bet-place': ['betId', 'option', 'amount'],
+        'bet-resolve': ['betId', 'option'],
+        'bet-cancel': ['betId'],
         adjust: ['uid', 'delta', 'reason'],
         'purchase-resolve': ['purchaseId', 'status'],
         'purchase-cancel': ['purchaseId'],
@@ -129,6 +134,55 @@ async function executeCommand(store, actor, command, { now = () => Date.now(), a
                 }
                 Object.assign(duel, { status: 'completed', winnerUid: p.winnerUid, winnerName: nameOf(users,p.winnerUid), resolvedBy: actor.uid, resolvedAt: at });
                 result = { duelId: p.duelId, status: 'completed' };
+            }
+        } else if (command.kind === 'bet-create') {
+            if (typeof p.title !== 'string' || p.title.trim().length < 3 || p.title.trim().length > 120) fail('INVALID', 'Titre invalide (3 à 120 caractères).', 400);
+            if (!Array.isArray(p.options) || p.options.length < 2 || p.options.length > 4
+                || p.options.some(o => typeof o !== 'string' || !o.trim() || o.trim().length > 40)) fail('INVALID', 'Il faut 2 à 4 options (1 à 40 caractères).', 400);
+            current.bets ||= {};
+            const options = {};
+            p.options.forEach((label, index) => { options['o' + (index + 1)] = label.trim().slice(0, 40); });
+            current.bets[op] = { title: p.title.trim().slice(0, 120), options: options, proposerUid: actor.uid, proposerName: playerName, status: 'pending', createdAt: at, bets: {} };
+            result = { betId: op };
+        } else if (command.kind === 'bet-validate' || command.kind === 'bet-place' || command.kind === 'bet-resolve' || command.kind === 'bet-cancel') {
+            if (!id(p.betId)) fail('INVALID', 'Pari invalide.', 400);
+            const bet = current.bets?.[p.betId];
+            if (!bet) fail('MISSING', 'Pari introuvable.');
+            if (command.kind === 'bet-validate') {
+                if (!gm) fail('FORBIDDEN', 'Le maître du jeu valide les paris.', 403);
+                if (bet.status !== 'pending' || typeof p.accepted !== 'boolean') fail('TERMINAL', 'Ce pari a déjà été tranché.');
+                Object.assign(bet, { status: p.accepted ? 'open' : 'rejected', validatedBy: actor.uid, validatedAt: at });
+                result = { betId: p.betId, status: bet.status };
+            } else if (command.kind === 'bet-cancel') {
+                if (!(gm || (bet.proposerUid === actor.uid && bet.status === 'pending'))) fail('FORBIDDEN', 'Ce pari ne peut plus être annulé.', 403);
+                if (!['pending', 'open'].includes(bet.status)) fail('TERMINAL', 'Ce pari est déjà terminé.');
+                Object.assign(bet, { status: 'cancelled', cancelledBy: actor.uid, cancelledAt: at });
+                result = { betId: p.betId, status: 'cancelled' };
+            } else if (command.kind === 'bet-place') {
+                if (bet.status !== 'open') fail('TERMINAL', 'Les mises sont fermées sur ce pari.');
+                if (typeof p.option !== 'string' || !bet.options?.[p.option]) fail('INVALID', 'Option inconnue.', 400);
+                if (!integer(p.amount, 1, 5000)) fail('INVALID', 'Mise invalide (1 à 5000 zł).', 400);
+                const mine = Number(bet.bets?.[actor.uid]?.amount) || 0;
+                if (availablePoints(current, actor.uid) + mine < p.amount) fail('FUNDS', 'Le solde disponible ne couvre pas cette mise.');
+                bet.bets ||= {};
+                bet.bets[actor.uid] = { option: p.option, amount: p.amount, name: playerName, ts: at };
+                result = { betId: p.betId, option: p.option, amount: p.amount };
+            } else {
+                if (!gm) fail('FORBIDDEN', 'Le maître du jeu tranche les paris.', 403);
+                if (bet.status !== 'open') fail('TERMINAL', 'Ce pari ne peut plus être tranché.');
+                if (typeof p.option !== 'string' || !bet.options?.[p.option]) fail('INVALID', 'Option inconnue.', 400);
+                Object.assign(bet, { status: 'resolved', resolvedOption: p.option, resolvedOptionLabel: bet.options[p.option], resolvedBy: actor.uid, resolvedAt: at });
+                const settlement = betSettlement(bet);
+                current.ledger ||= {};
+                for (const stake of settlement.stakes) {
+                    if (stake.option === p.option) {
+                        const payout = settlement.payouts.find(x => x.uid === stake.uid);
+                        current.ledger['bet__' + p.betId + '__win__' + stake.uid] = { uid: stake.uid, delta: payout.prize, type: 'bet-prize', refId: p.betId, reason: bet.title, by: actor.uid, ts: at };
+                    } else {
+                        current.ledger['bet__' + p.betId + '__lose__' + stake.uid] = { uid: stake.uid, delta: -stake.amount, type: 'bet-stake', refId: p.betId, reason: bet.title, by: actor.uid, ts: at };
+                    }
+                }
+                result = { betId: p.betId, status: 'resolved', option: p.option, pot: settlement.pot };
             }
         } else {
             if (!id(p.tradeId) || !['accepted','declined','cancelled'].includes(p.status)) fail('INVALID','Échange invalide.',400);
