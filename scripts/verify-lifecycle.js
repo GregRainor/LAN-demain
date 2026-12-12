@@ -31,7 +31,7 @@ process.env.LAN_COMMANDS_TEST='1';
  assert.equal(current.settings.phase,'votes');assert.notEqual(current.settings.lanId,'g0-round');
  assert.deepEqual(current.history['g0-round'].snapshot,before);
  assert.ok(libraries&&Object.keys(libraries).length,'fixture seeds libraries');
- assert.equal(current.steamLibraries,null,'Libraries are reset per LAN so a recreated set is built from the new round only');
+ assert.equal(await stores[0].get('lan/steamLibraries'),null,'Libraries are reset per LAN so a recreated set is built from the new round only');
  assert.equal(current.economy?.purchases,undefined);
  // A retry after a new ballot must never clear the new round.
  const ballot={name:'Alex',votes:{p1:['Valheim']},roundId:current.settings.voteRoundId,revision:1,updatedAt:Date.now(),updatedByDevice:'desktop'};
