@@ -24,7 +24,7 @@
     "acorn": "8.18.0",
     "esbuild": "0.28.2",
     "eslint-scope": "9.1.2",
-    "firebase-tools": "15.29.0"
+    "firebase-tools": "15.39.0"
   },
   "engines": {
     "node": "24.x"
