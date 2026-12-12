@@ -96,7 +96,7 @@ async function run() {
     assert(start >= 0 && end > start);
     assert(!/players\.forEach|writes\.push|closureAchievements/.test(desktop.slice(start, end)));
     assert(/saveBallotWithRevision/.test(desktop) && /saveBallotWithRevision/.test(mobile));
-    assert(!Object.hasOwn(reset, 'steamLibraries'), 'Personal libraries survive a new LAN');
+    assert.strictEqual(reset.steamLibraries, null, 'Steam libraries are reset with each new LAN');
     assert(desktop.includes("'new-lan'") && mobile.includes("'new-lan'"));
     assert(!/archiveVotesOnClose/.test(desktop));
 
