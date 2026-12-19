@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#09090b">
+    <title>LAN Demain — proposition Codex</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700;12..96,800&family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="codex-lan-os.css">
+</head>
+<body data-phase="idle">
+    <div class="noise" aria-hidden="true"></div>
+
+    <div class="prototype-note">
+        <span>Prototype Codex</span>
+        <span class="prototype-note__hint">Change de phase pour voir le QG se transformer</span>
+    </div>
+
+    <div class="app-shell">
+        <aside class="sidebar" aria-label="Navigation principale">
+            <a class="brand" href="#" aria-label="LAN Demain — accueil">
+                <span class="brand__mark">L<span>D</span></span>
+                <span class="brand__text">LAN<br>Demain</span>
+            </a>
+
+            <nav class="main-nav">
+                <button class="nav-item is-active" type="button" data-view="qg">
+                    <span class="nav-item__icon" aria-hidden="true">⌂</span>
+                    <span>Le QG</span>
+                    <span class="nav-item__signal"></span>
+                </button>
+                <button class="nav-item" type="button" data-view="games">
+                    <span class="nav-item__icon" aria-hidden="true">◇</span>
+                    <span>Jeux</span>
+                    <span class="nav-item__badge" id="games-badge">12</span>
+                </button>
+                <button class="nav-item" type="button" data-view="club">
+                    <span class="nav-item__icon" aria-hidden="true">✦</span>
+                    <span>Le Club</span>
+                    <span class="nav-item__badge nav-item__badge--hot" id="club-badge">3</span>
+                </button>
+                <button class="nav-item" type="button" data-view="vault">
+                    <span class="nav-item__icon" aria-hidden="true">▱</span>
+                    <span>Le Coffre</span>
+                    <span class="nav-item__badge" id="vault-badge">42</span>
+                </button>
+                <button class="nav-item" type="button" data-view="night">
+                    <span class="nav-item__icon" aria-hidden="true">◷</span>
+                    <span>La Soirée</span>
+                    <span class="nav-item__badge" id="night-badge">2</span>
+                </button>
+            </nav>
+
+            <div class="sidebar__bottom">
+                <button class="small-link" id="concept-open" type="button">
+                    <span aria-hidden="true">?</span> Le concept
+                </button>
+                <div class="season-tag">
+                    <span class="season-tag__dot"></span>
+                    Saison 2026 · LAN #08
+                </div>
+            </div>
+        </aside>
+
+        <div class="workspace">
+            <header class="topbar">
+                <div class="mobile-brand">LAN<span>//</span>DEMAIN</div>
+
+                <div class="phase-switcher" role="group" aria-label="Phase de la LAN">
+                    <span class="phase-switcher__label">Simuler</span>
+                    <button type="button" class="phase-button is-active" data-phase-button="idle">
+                        <span>01</span> Hors LAN
+                    </button>
+                    <button type="button" class="phase-button" data-phase-button="voting">
+                        <span>02</span> Votes
+                    </button>
+                    <button type="button" class="phase-button" data-phase-button="locked">
+                        <span>03</span> Pré-LAN
+                    </button>
+                    <button type="button" class="phase-button" data-phase-button="live">
+                        <span>04</span> En direct
+                    </button>
+                </div>
+
+                <button class="wallet" type="button" aria-label="Ouvrir mon profil">
+                    <span class="wallet__coin">ZŁ</span>
+                    <span class="wallet__balance">380</span>
+                    <span class="wallet__divider"></span>
+                    <span class="wallet__level">Niv. 7</span>
+                    <span class="avatar">GR</span>
+                </button>
+            </header>
+
+            <main class="main-area" id="main-area">
+                <div class="dashboard-head">
+                    <div>
+                        <p class="eyebrow" id="phase-eyebrow">ENTRE DEUX LAN</p>
+                        <h1 id="page-title">Le calme avant le bruit.</h1>
+                    </div>
+                    <div class="phase-stamp" id="phase-stamp">
+                        <span class="phase-stamp__pulse"></span>
+                        <span id="phase-stamp-label">QG EN VEILLE</span>
+                    </div>
+                </div>
+
+                <section class="dashboard-grid" aria-live="polite">
+                    <article class="panel hero-panel" id="hero-panel">
+                        <div class="hero-panel__copy">
+                            <span class="hero-kicker" id="hero-kicker">PROCHAIN CHAPITRE</span>
+                            <h2 id="hero-title">La prochaine LAN n’existe pas encore.</h2>
+                            <p id="hero-copy">Le groupe garde ses cartes, ses niveaux et ses hauts faits. Quand l’admin ouvre une nouvelle LAN, le QG se réveille ici.</p>
+                            <div class="hero-actions">
+                                <button class="button button--primary" id="hero-primary" type="button">Préparer la LAN</button>
+                                <button class="button button--ghost" id="hero-secondary" type="button">Revoir la dernière</button>
+                            </div>
+                        </div>
+                        <div class="hero-object" id="hero-object" aria-hidden="true">
+                            <div class="ticket">
+                                <span class="ticket__number">#09</span>
+                                <span class="ticket__label">PROCHAINE<br>SESSION</span>
+                                <span class="ticket__line"></span>
+                                <span class="ticket__meta">DATE À DÉFINIR</span>
+                            </div>
+                        </div>
+                    </article>
+
+                    <article class="panel identity-panel">
+                        <div class="panel-head">
+                            <span class="panel-title">Ta progression</span>
+                            <button class="text-button" type="button">Profil ↗</button>
+                        </div>
+                        <div class="identity">
+                            <div class="identity__avatar">GR</div>
+                            <div>
+                                <strong>Greg “Crime contre l’odorat” Rainor</strong>
+                                <span>niveau 7 · 2 840 XP à vie</span>
+                            </div>
+                        </div>
+                        <div class="xp-track" aria-label="68 % vers le niveau 8">
+                            <span style="width:68%"></span>
+                        </div>
+                        <div class="identity-stats">
+                            <div><strong>27</strong><span>cartes</span></div>
+                            <div><strong>11</strong><span>hauts faits</span></div>
+                            <div><strong>8</strong><span>LAN jouées</span></div>
+                        </div>
+                    </article>
+
+                    <article class="panel focus-panel" id="focus-panel">
+                        <div class="panel-head">
+                            <span class="panel-title" id="focus-label">Dernière LAN</span>
+                            <span class="micro-status" id="focus-status">ARCHIVÉE</span>
+                        </div>
+                        <div id="focus-content" class="focus-content"></div>
+                    </article>
+
+                    <article class="panel pulse-panel">
+                        <div class="panel-head">
+                            <span class="panel-title" id="pulse-label">Le groupe</span>
+                            <button class="text-button" type="button" id="pulse-action">Tout voir ↗</button>
+                        </div>
+                        <div class="people-stack" id="people-stack"></div>
+                        <p class="pulse-copy" id="pulse-copy">7 joueurs ont conservé leur progression. La collection vit même quand la salle dort.</p>
+                        <div class="activity-line" id="activity-line">
+                            <span class="activity-line__icon">✦</span>
+                            <span><strong>Bob</strong> vient de terminer sa collection de la LAN #08.</span>
+                            <time>2 j</time>
+                        </div>
+                    </article>
+
+                    <article class="panel quick-panel">
+                        <div class="panel-head">
+                            <span class="panel-title" id="quick-label">Raccourcis</span>
+                            <span class="panel-index">04</span>
+                        </div>
+                        <div class="quick-grid" id="quick-grid"></div>
+                    </article>
+
+                    <article class="panel moment-panel">
+                        <div class="moment-panel__top">
+                            <span class="panel-title" id="moment-label">Souvenir épinglé</span>
+                            <span class="moment-panel__date" id="moment-date">LAN #08</span>
+                        </div>
+                        <div class="moment-visual" id="moment-visual">
+                            <span class="moment-visual__rank">01</span>
+                            <span class="moment-visual__shape moment-visual__shape--one"></span>
+                            <span class="moment-visual__shape moment-visual__shape--two"></span>
+                            <span class="moment-visual__title" id="moment-title">RIFTBOUND</span>
+                            <span class="moment-visual__meta" id="moment-meta">Jeu de la soirée · 41 pts</span>
+                        </div>
+                    </article>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <nav class="mobile-nav" aria-label="Navigation mobile">
+        <button class="mobile-nav__item is-active" type="button" data-view="qg"><span>⌂</span>QG</button>
+        <button class="mobile-nav__item" type="button" data-view="games"><span>◇</span>Jeux</button>
+        <button class="mobile-nav__item" type="button" data-view="club"><span>✦</span>Club</button>
+        <button class="mobile-nav__item" type="button" data-view="vault"><span>▱</span>Coffre</button>
+        <button class="mobile-nav__item" type="button" data-view="night"><span>◷</span>Soirée</button>
+    </nav>
+
+    <div class="sheet-backdrop" id="sheet-backdrop" hidden></div>
+    <aside class="concept-sheet" id="concept-sheet" aria-hidden="true" aria-labelledby="concept-title">
+        <button class="concept-sheet__close" id="concept-close" type="button" aria-label="Fermer">×</button>
+        <p class="eyebrow">DIRECTION CODEX · LAN OS</p>
+        <h2 id="concept-title">Un seul lieu.<br>Quatre ambiances.</h2>
+        <p>Le QG est la page d’accueil permanente. Il ne disparaît jamais : il change de priorité selon la phase de la LAN.</p>
+        <ol class="concept-list">
+            <li><span>01</span><div><strong>Hors LAN</strong><p>Progression persistante, souvenirs, collection.</p></div></li>
+            <li><span>02</span><div><strong>Votes ouverts</strong><p>Le vote devient la mission principale, sans cacher le reste.</p></div></li>
+            <li><span>03</span><div><strong>Pré-LAN</strong><p>Compte à rebours, gagnants, présence et préparation.</p></div></li>
+            <li><span>04</span><div><strong>LAN active</strong><p>Ce qui se passe maintenant, puis l’action suivante.</p></div></li>
+        </ol>
+        <div class="concept-rule">
+            <strong>La règle anti-scroll</strong>
+            <p>Une information résumée par bloc. Les listes longues s’ouvrent dans leur espace dédié — Jeux, Club, Coffre ou Soirée.</p>
+        </div>
+    </aside>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="codex-lan-os.js"></script>
+</body>
+</html>

@@ -37,6 +37,33 @@ Stop writes. Restore the previous code and rules as a matched pair after reviewi
 
 Keep protected backups outside the repository and source package. This release supplies preparation/replay tools but does not provision backup rotation, scheduled expiration or an alert service. Decide and test those operational controls for your hosting plan before G3. Do not publish an RPO/RTO unsupported by a restoration rehearsal.
 
+## Security headers on non-Vercel hosting
+
+`vercel.json` carries the CSP and the security headers, but only Vercel applies it. A deployment of the same `dist/` on Firebase Hosting — or any other static host — serves **no** Content-Security-Policy, no `X-Frame-Options`, no `nosniff`. The CSP is the second line of defence behind the HTML escaping, so its absence is a real regression, not a cosmetic one. If you deploy through Firebase Hosting, reproduce the headers, for example:
+
+```json
+{
+  "database": { "rules": "database.rules.json" },
+  "hosting": {
+    "public": "dist",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "headers": [
+      { "source": "/(.*)", "headers": [
+        { "key": "Content-Security-Policy", "value": "<same value as vercel.json>" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
+        { "key": "Cross-Origin-Opener-Policy", "value": "same-origin" },
+        { "key": "Strict-Transport-Security", "value": "max-age=63072000; includeSubDomains" }
+      ]}
+    ]
+  }
+}
+```
+
+Keep that CSP and the one in `vercel.json` in sync: same policy, same build. After any deployment, check the served headers with `curl -I` on the public URL before announcing the instance.
+
 ## External launch evidence still required
 
 - An independent person starts from the packaged source, uses their own Firebase/hosting project, configures without code edits and completes a fictional evening.

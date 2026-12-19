@@ -4,6 +4,11 @@
 .env.development.local
 .env.test.local
 .env.production.local
+.env.production
+.env.staging
+.envrc
+serviceAccount*.json
+*-adminsdk-*.json
 config.js
 
 # Dépendances Node.js (si tu décides d'en utiliser plus tard)
@@ -23,6 +28,8 @@ dist/
 
 # Fichiers système Windows
 Thumbs.db
+# Added by code-review-graph
+.code-review-graph/
 
 # Local G0 tooling, private snapshots and test output
 .local/
@@ -34,3 +41,11 @@ playwright-report/
 
 # Private pre-G2 database export
 /avantg2.json
+
+# Local tool caches, temp files and agent configs (never publish)
+.tmp-*
+.token-savior-cache.json
+.agents/
+.claude/
+.codex/
+.codex-remote-attachments/

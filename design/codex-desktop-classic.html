@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>LAN Demain — proposition desktop Codex</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="codex-desktop-classic.css">
+</head>
+<body data-phase="idle">
+    <div class="desktop-app">
+        <header class="topbar">
+            <div class="wordmark">LAN Demain</div>
+            <div class="lan-meta" id="lan-meta">AUCUNE DATE ANNONCÉE</div>
+
+            <div class="phase-preview" role="group" aria-label="Changer la phase du prototype">
+                <span>PROTOTYPE</span>
+                <button class="is-active" type="button" data-phase="idle">Hors LAN</button>
+                <button type="button" data-phase="voting">Votes</button>
+                <button type="button" data-phase="locked">Pré-LAN</button>
+                <button type="button" data-phase="live">En direct</button>
+            </div>
+
+            <button class="account" type="button" id="account-button">
+                <span class="account__level">NIV. <strong>6</strong></span>
+                <span class="level-bars" aria-label="Progression vers le niveau 7">
+                    <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="is-empty"></i><i class="is-empty"></i>
+                </span>
+                <span class="account__divider"></span>
+                <span class="account__wallet" id="account-wallet">1 240 <small>zł</small></span>
+                <span class="account__divider"></span>
+                <span class="bell" aria-label="Notifications">♧</span>
+                <span class="account__avatar"></span>
+                <strong class="account__name">Grégory</strong>
+            </button>
+        </header>
+
+        <aside class="sidebar">
+            <nav class="side-nav" aria-label="Navigation principale">
+                <button class="side-link is-active" type="button" data-section="events">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="1"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>
+                    <span>Événements</span><i class="lock"></i>
+                </button>
+                <button class="side-link" type="button" data-section="games">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10" rx="5"/><path d="M7 12h4M9 10v4M16 11h.01M18 13h.01"/></svg>
+                    <span>Jeux</span><i class="lock"></i>
+                </button>
+                <button class="side-link" type="button" data-section="shop">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 13H6L5 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>
+                    <span>Boutique</span><b class="nav-badge" id="shop-badge"></b><i class="lock"></i>
+                </button>
+                <button class="side-link" type="button" data-section="challenges">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c2 4-1 5 1 8 1-2 3-2 3-5 3 3 4 6 3 9a7 7 0 0 1-14 0c0-3 2-6 4-8 0 3 1 4 2 5 1-3-1-5 1-9Z"/></svg>
+                    <span>Défis</span><b class="nav-badge" id="challenge-badge">3</b><i class="lock"></i>
+                </button>
+                <button class="side-link" type="button" data-section="collection">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="12" height="17" rx="1"/><path d="M5 6H3v15h12"/></svg>
+                    <span>Collection</span><b class="nav-badge" id="collection-badge">2</b><i class="lock"></i>
+                </button>
+                <button class="side-link" type="button" data-section="food">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h14v4a6 6 0 0 1-6 6H9a5 5 0 0 1-5-5V6Z"/><path d="M18 8h2a2 2 0 0 1 0 4h-3M7 20h10"/></svg>
+                    <span>Les Fins Gourmets</span><i class="lock"></i>
+                </button>
+            </nav>
+
+            <div class="group-panel">
+                <div class="group-title">AUTOUR DE LA TABLE <span><i></i> 5</span></div>
+                <button class="player" type="button"><span>K<i class="online"></i></span><strong>Kevin</strong></button>
+                <button class="player" type="button"><span>S<i class="online"></i></span><strong>Sarah</strong></button>
+                <button class="player" type="button"><span>T<i class="online"></i></span><strong>Thomas</strong></button>
+                <button class="player" type="button"><span>L<i class="online"></i></span><strong>Léa</strong></button>
+                <button class="player is-away" type="button"><span>M<i></i></span><strong>Marc</strong></button>
+            </div>
+
+            <button class="admin-link" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M8 14v6M16 4v6"/></svg>
+                <span>Panneau admin</span><b>5</b>
+            </button>
+        </aside>
+
+        <main class="main" id="phase-content" aria-live="polite"></main>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="codex-desktop-classic.js"></script>
+</body>
+</html>

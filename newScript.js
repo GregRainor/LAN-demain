@@ -8004,7 +8004,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const stakes = Object.values(bet.bets || {});
             const pot = stakes.reduce((sum, s) => sum + (Number(s && s.amount) || 0), 0);
             const mine = (bet.bets || {})[user.uid];
-            let meta = `proposé par ${escapeHtml(bet.proposerName || playerLabel(bet.proposerUid))} · ${statusLabel}`;
+            let meta = `proposé par ${escapeHtml(bet.proposerName || playerLabel(bet.proposerUid))} · ${escapeHtml(statusLabel)}`;
             if (bet.status === 'resolved') meta += ` · 🏆 ${escapeHtml(bet.resolvedOptionLabel || bet.resolvedOption || '')}`;
             card.innerHTML = `
                 <div class="shop-card__head">

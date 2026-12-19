@@ -1,0 +1,162 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,400;0,600;1,400&display=swap">
+  <style>
+    body { margin: 0; }
+    a { color: #d4af37; } a:hover { color: #e6c65a; }
+  </style>
+</helmet>
+
+<div style="width: 390px; height: 844px; display: flex; flex-direction: column; overflow: hidden; background: #050505; background-image: radial-gradient(110% 60% at 50% 0%, #0d0d0d 0%, #050505 70%); font-family: 'Outfit', system-ui, sans-serif; font-size: 15px; line-height: 1.5; color: #a8a6a1;">
+
+  <!-- Appbar -->
+  <div style="flex: 0 0 auto; padding: 14px 14px 9px; border-bottom: 1px solid rgba(212,175,55,0.14); background: rgba(8,8,8,0.94); display: flex; align-items: center; gap: 9px;">
+    <div style="font-family: 'Playfair Display', Georgia, serif; font-size: 1.16rem; font-weight: 600; color: #f4f0ec; flex: 1;">Le Coffre</div>
+    <div style="display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 7px; border-radius: 999px; border: 1px solid rgba(78,148,99,0.4); background: rgba(78,148,99,0.12); font-size: 0.63rem; letter-spacing: 0.12em; text-transform: uppercase; color: #8fd0a2;">
+      <span style="width: 6px; height: 6px; border-radius: 50%; background: #4e9463;"></span>Ouvert
+    </div>
+  </div>
+
+  <div style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 22px; padding: 22px 18px 26px;">
+
+    <!-- Plaque gravée : la fortune -->
+    <div style="position: relative; padding: 26px 20px 20px; border: 1px solid rgba(212,175,55,0.22); background: linear-gradient(180deg, rgba(212,175,55,0.07) 0%, rgba(212,175,55,0.015) 45%, transparent 100%);">
+      <span style="position: absolute; top: 7px; left: 7px; width: 14px; height: 14px; border-top: 1px solid rgba(212,175,55,0.5); border-left: 1px solid rgba(212,175,55,0.5);"></span>
+      <span style="position: absolute; top: 7px; right: 7px; width: 14px; height: 14px; border-top: 1px solid rgba(212,175,55,0.5); border-right: 1px solid rgba(212,175,55,0.5);"></span>
+      <span style="position: absolute; bottom: 7px; left: 7px; width: 14px; height: 14px; border-bottom: 1px solid rgba(212,175,55,0.5); border-left: 1px solid rgba(212,175,55,0.5);"></span>
+      <span style="position: absolute; bottom: 7px; right: 7px; width: 14px; height: 14px; border-bottom: 1px solid rgba(212,175,55,0.5); border-right: 1px solid rgba(212,175,55,0.5);"></span>
+
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 10px;">
+        <span style="font-size: 0.62rem; letter-spacing: 0.34em; text-transform: uppercase; color: rgba(212,175,55,0.55); padding-left: 0.34em;">Ma fortune</span>
+        <div style="display: flex; align-items: baseline; gap: 8px;">
+          <strong style="font-family: 'Playfair Display', Georgia, serif; font-size: 3.4rem; font-weight: 400; color: #f4f0ec; line-height: 1;">{{solde}}</strong>
+          <span style="font-family: 'Playfair Display', Georgia, serif; font-size: 1.1rem; font-style: italic; color: #d4af37;">pièces</span>
+        </div>
+        <div style="width: 64px; height: 1px; background: linear-gradient(90deg, transparent, rgba(212,175,55,0.6), transparent);"></div>
+
+        <!-- Rente de présence : une jauge en filet -->
+        <div style="width: 100%; display: flex; flex-direction: column; gap: 6px; padding-top: 4px;">
+          <div style="display: flex; justify-content: space-between; font-size: 0.66rem; letter-spacing: 0.1em; text-transform: uppercase; color: #7d7b77;">
+            <span>Rente de présence</span>
+            <span style="color: rgba(212,175,55,0.7); font-variant-numeric: tabular-nums;">18 / 60</span>
+          </div>
+          <div style="height: 3px; background: rgba(255,255,255,0.06);">
+            <div style="width: 30%; height: 100%; background: linear-gradient(90deg, rgba(212,175,55,0.35), #d4af37);"></div>
+          </div>
+          <span style="font-size: 0.68rem; color: #7d7b77; font-style: italic;">Prochaine pièce dans 4 min</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Les lots -->
+    <div style="display: flex; flex-direction: column; gap: 16px;">
+      <div style="display: flex; align-items: center; gap: 12px;">
+        <h2 style="font-size: 0.64rem; letter-spacing: 0.3em; text-transform: uppercase; color: rgba(212,175,55,0.55); font-weight: 400; margin: 0; padding-left: 0.3em;">Les lots du soir</h2>
+        <div style="flex: 1; height: 1px; background: rgba(212,175,55,0.18);"></div>
+      </div>
+
+      <!-- Lot 01 -->
+      <div style="display: flex; flex-direction: column; gap: 11px; padding: 16px 16px 15px; border: 1px solid rgba(212,175,55,0.16); background: #0f0f0f;">
+        <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px;">
+          <span style="font-family: 'Playfair Display', Georgia, serif; font-style: italic; font-size: 0.82rem; color: rgba(212,175,55,0.6);">Lot n&#186; 1</span>
+          <span style="font-size: 0.6rem; letter-spacing: 0.22em; text-transform: uppercase; color: #7d7b77; padding-left: 0.22em;">Privilège</span>
+        </div>
+        <h3 style="font-family: 'Playfair Display', Georgia, serif; font-size: 1.4rem; font-weight: 400; color: #f4f0ec; line-height: 1.15; margin: 0;">Choisir le prochain jeu</h3>
+        <p style="font-size: 0.85rem; color: #a8a6a1; margin: 0; text-wrap: pretty;">Personne ne discute. Tu poses le jeu suivant sur la table.</p>
+        <div style="display: flex; align-items: center; gap: 12px; padding-top: 3px;">
+          <span style="font-size: 0.7rem; color: #7d7b77; font-style: italic;">Il en reste 1</span>
+          <div style="flex: 1; height: 1px; background: rgba(255,255,255,0.07);"></div>
+        </div>
+        <button style="width: 100%; min-height: 48px; padding: 0 17px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; border: 1px solid #d4af37; background: #d4af37; color: #0a0a0a; font-family: 'Outfit', system-ui, sans-serif; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; padding-left: calc(17px + 0.18em);">
+          <svg viewBox="0 0 24 24" style="width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;"><path d="M13.5 4.5 19 10M16.2 1.8 21.7 7.3M4 20h9"></path><path d="M15.5 7.5 6.8 16.2a2 2 0 0 1-2.8 0l-.7-.7a2 2 0 0 1 0-2.8L12 4"></path></svg>
+          Adjuger &#183; 40
+        </button>
+      </div>
+
+      <!-- Lot 02 : handicap, scellé de cire -->
+      <div style="position: relative; display: flex; flex-direction: column; gap: 11px; padding: 16px 16px 15px; border: 1px solid rgba(192,74,74,0.28); background: #0f0d0d;">
+        <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px;">
+          <span style="font-family: 'Playfair Display', Georgia, serif; font-style: italic; font-size: 0.82rem; color: rgba(212,175,55,0.6);">Lot n&#186; 2</span>
+          <span style="font-size: 0.6rem; letter-spacing: 0.22em; text-transform: uppercase; color: #c04a4a; padding-left: 0.22em;">Sous scellé</span>
+        </div>
+        <h3 style="font-family: 'Playfair Display', Georgia, serif; font-size: 1.4rem; font-weight: 400; color: #f4f0ec; line-height: 1.15; margin: 0;">Une seule main</h3>
+        <p style="font-size: 0.85rem; color: #a8a6a1; margin: 0; text-wrap: pretty;">Se joue sur quelqu&#39;un. Une manche entière, une seule main.</p>
+        <div style="display: flex; align-items: center; gap: 9px; padding-top: 3px;">
+          <span style="width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgba(192,74,74,0.5); background: rgba(192,74,74,0.1); display: grid; place-items: center; flex: 0 0 auto;">
+            <svg viewBox="0 0 24 24" style="width: 13px; height: 13px; fill: none; stroke: #c04a4a; stroke-width: 1.8; stroke-linecap: round;"><circle cx="12" cy="12" r="7"></circle><path d="M12 9v6M9 12h6"></path></svg>
+          </span>
+          <span style="font-size: 0.72rem; color: #7d7b77; font-style: italic;">Le nom de la victime restera au registre</span>
+        </div>
+        <button style="width: 100%; min-height: 48px; padding: 0 17px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; border: 1px solid rgba(212,175,55,0.35); background: rgba(212,175,55,0.06); color: #d4af37; font-family: 'Outfit', system-ui, sans-serif; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; padding-left: calc(17px + 0.18em);">
+          <svg viewBox="0 0 24 24" style="width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;"><path d="M13.5 4.5 19 10M16.2 1.8 21.7 7.3M4 20h9"></path><path d="M15.5 7.5 6.8 16.2a2 2 0 0 1-2.8 0l-.7-.7a2 2 0 0 1 0-2.8L12 4"></path></svg>
+          Adjuger &#183; 60
+        </button>
+      </div>
+    </div>
+
+    <!-- Registre -->
+    <div style="display: flex; flex-direction: column; gap: 12px;">
+      <div style="display: flex; align-items: center; gap: 12px;">
+        <h2 style="font-size: 0.64rem; letter-spacing: 0.3em; text-transform: uppercase; color: rgba(212,175,55,0.55); font-weight: 400; margin: 0; padding-left: 0.3em;">Au registre</h2>
+        <div style="flex: 1; height: 1px; background: rgba(212,175,55,0.18);"></div>
+      </div>
+      <div style="display: flex; align-items: baseline; gap: 10px;">
+        <span style="flex: 1; font-family: 'Playfair Display', Georgia, serif; font-size: 0.95rem; color: #f4f0ec;">Bob <span style="font-family: 'Outfit', sans-serif; font-size: 0.76rem; color: #7d7b77; font-style: normal;">&#183; défi une main</span></span>
+        <span style="font-variant-numeric: tabular-nums; color: #4e9463; font-weight: 600; font-size: 0.9rem;">+50</span>
+      </div>
+      <div style="display: flex; align-items: baseline; gap: 10px;">
+        <span style="flex: 1; font-family: 'Playfair Display', Georgia, serif; font-size: 0.95rem; color: #f4f0ec;">Zoé <span style="font-family: 'Outfit', sans-serif; font-size: 0.76rem; color: #7d7b77;">&#183; réveil à 7 h</span></span>
+        <span style="font-variant-numeric: tabular-nums; color: #4e9463; font-weight: 600; font-size: 0.9rem;">+25</span>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Barre d'onglets -->
+  <div style="flex: 0 0 auto; display: grid; grid-template-columns: repeat(6, 1fr); border-top: 1px solid rgba(212,175,55,0.14); background: rgba(8,8,8,0.97);">
+    <div style="min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #7d7b77; font-size: 0.64rem;">
+      <svg viewBox="0 0 24 24" style="width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round;"><circle cx="12" cy="12" r="3"></circle><path d="M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4"></path></svg>
+      <span>Soirée</span>
+    </div>
+    <div style="min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #7d7b77; font-size: 0.64rem;">
+      <svg viewBox="0 0 24 24" style="width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round;"><rect x="2" y="7" width="20" height="11" rx="5"></rect><path d="M7 12.5h3M8.5 11v3"></path></svg>
+      <span>Jeux</span>
+    </div>
+    <div style="position: relative; min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #d4af37; font-size: 0.64rem;">
+      <span style="position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 26px; height: 2px; background: #d4af37;"></span>
+      <svg viewBox="0 0 24 24" style="width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;"><rect x="3" y="6" width="18" height="14"></rect><circle cx="12" cy="13" r="3"></circle><path d="M12 10.5v5M8 3h8"></path></svg>
+      <span>Coffre</span>
+    </div>
+    <div style="min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #7d7b77; font-size: 0.64rem;">
+      <svg viewBox="0 0 24 24" style="width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round;"><path d="M4 11h16a8 8 0 0 1-16 0z"></path><path d="M3 20h18M12 4v3"></path></svg>
+      <span>Miam</span>
+    </div>
+    <div style="min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #7d7b77; font-size: 0.64rem;">
+      <svg viewBox="0 0 24 24" style="width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round;"><path d="M6 20V11M12 20V4M18 20v-6"></path></svg>
+      <span>Sondages</span>
+    </div>
+    <div style="min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #7d7b77; font-size: 0.64rem;">
+      <svg viewBox="0 0 24 24" style="width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6;"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"></circle></svg>
+      <span>Plus</span>
+    </div>
+  </div>
+
+</div>
+</x-dc>
+
+<script data-dc-script data-props='{"solde":{"editor":"int","default":115,"min":0,"max":2000,"section":"Données"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { solde: this.props.solde ?? 115 };
+  }
+}
+</script>
+</body>
+</html>

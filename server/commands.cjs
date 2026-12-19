@@ -95,7 +95,7 @@ async function executeCommand(store, actor, command, { now = () => Date.now(), a
             if (!gm) fail('FORBIDDEN','Le maître du jeu valide les achats.',403);
             const receipt=current.purchases?.[p.purchaseId];
             if(!receipt || receipt.status!=='pending' || !['granted','refused'].includes(p.status)) fail('TERMINAL','Cet achat a déjà été traité.');
-            if(p.status==='granted' && availablePoints(current,receipt.uid)+Number(receipt.price)<Number(receipt.price)) fail('FUNDS','Le solde disponible est insuffisant.');
+            if(p.status==='granted' && availablePoints(current,receipt.uid)<Number(receipt.price)) fail('FUNDS','Le solde disponible est insuffisant.');
             Object.assign(receipt,{status:p.status,resolvedBy:actor.uid,resolvedAt:at});
             if(p.status==='granted') {
                 current.ledger ||= {};

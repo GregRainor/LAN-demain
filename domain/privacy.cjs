@@ -1,5 +1,8 @@
 'use strict';
 // Pure privacy projection. Immutable operation / pack IDs and numeric totals stay stable.
+// UIDs stay readable on purpose: they are the join keys of the ledger, awards and trades,
+// and hashing them would break referential integrity of the archive. Every free-text field
+// authored or owned by the erased user is masked, including ledger/award "reason" and "title".
 const LABEL='Ancien membre';
 const LINKS={uid:['name','userName','playerName','avatar','photo','photoURL','email'],userId:['name','userName','avatar','photo','email'],createdBy:['createdByName'],creatorId:['creatorName'],addedBy:['addedByName'],by:['byName'],resolvedBy:['resolvedByName'],challengerUid:['challengerName'],opponentUid:['opponentName'],winnerUid:['winnerName'],targetUid:['targetName'],fromUid:['fromName'],toUid:['toName'],witnessUid:['witnessName'],ownerUid:['ownerName'],creatorUid:['creatorName'],mintedBy:['mintedByName'],sentBy:['sentByName'],sentToUid:['sentToName'],senderId:['senderName']};
 const privateKeys=new Set(['avatar','photo','photoURL','email','profileUrl','steamId','lastSeen']);
@@ -16,7 +19,7 @@ function scrubDomain(domain,value,uid){
             if(key===uid&&['users','profiles','participants'].includes(parentKey)){out[key]={name:LABEL};continue;}
             if(subject&&privateKeys.has(key)||masked.has(key)&&privateKeys.has(key))continue;
             if(masked.has(key)||(subject&&['name','userName','playerName','displayName'].includes(key))){out[key]=LABEL;continue;}
-            if((author||subject)&&['note','text','message','description','recipe','comment','bio'].includes(key)){out[key]='Contenu retiré';continue;}
+            if((author||subject)&&['note','text','message','description','recipe','comment','bio','reason','title'].includes(key)){out[key]='Contenu retiré';continue;}
             if(author&&['title','name'].includes(key)){out[key]='Contenu retiré';continue;}
             out[key]=visit(v,key,owner||key===uid);
         }

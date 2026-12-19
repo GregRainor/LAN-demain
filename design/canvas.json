@@ -1,0 +1,39 @@
+{
+  "artboards": [
+    { "file": "Main.dc.html", "title": "Actuel — ce qui est codé", "x": 0, "y": 0, "w": 390, "h": 844 },
+    { "file": "Coffre.dc.html", "title": "A · Le Coffre", "x": 460, "y": 0, "w": 390, "h": 844 },
+    { "file": "Arcade.dc.html", "title": "B · Arcade", "x": 920, "y": 0, "w": 390, "h": 844 },
+    { "file": "Paquet.dc.html", "title": "C · Le Paquet", "x": 1380, "y": 0, "w": 390, "h": 844 }
+  ],
+  "annotations": [
+    {
+      "id": "note-actuel",
+      "x": 0,
+      "y": -186,
+      "w": 390,
+      "text": "LA RÉFÉRENCE\n\nCe qui tourne aujourd'hui. Correct, cohérent, mais c'est un écran de formulaire : rien ne dit qu'on joue à quelque chose. C'est le point de comparaison, pas une option."
+    },
+    {
+      "id": "note-coffre",
+      "x": 460,
+      "y": -186,
+      "w": 390,
+      "text": "A · LE COFFRE — la cérémonie\n\nOn pousse le luxe existant à fond : salle des ventes. Les articles sont des lots numérotés, on n'achète pas, on ADJUGE. Le gain passif devient une « rente ».\n\nPour : c'est l'aesthetic actuel poussé plus loin — zéro risque de jurer avec le reste de l'app.\nContre : le plus sage des trois. Élégant plus que rigolo."
+    },
+    {
+      "id": "note-arcade",
+      "x": 920,
+      "y": -186,
+      "w": 390,
+      "text": "B · ARCADE — la machine\n\nLangage de borne : scanlines CRT, crédits en gros chiffres lumineux, jauge de présence en 20 segments, prix en touche de clavier, grille de sélection 2 colonnes.\n\nPour : c'est celui qui crie « mini-jeu ». La jauge segmentée rend le +5/10 min enfin visible.\nContre : ajoute une 3e police (Space Mono) et une texture ; le plus loin du noir & or sobre."
+    },
+    {
+      "id": "note-paquet",
+      "x": 1380,
+      "y": -186,
+      "w": 390,
+      "text": "C · LE PAQUET — la collection\n\nChaque article est une carte avec une rareté (commune / légendaire / attaque) et un coût en jeton dans le coin. On garde une « main ». Les handicaps deviennent des cartes d'attaque qu'on JOUE sur quelqu'un.\n\nPour : la métaphore colle pile au handicap ciblé, et la rareté donne envie de collectionner.\nContre : demande de ranger chaque article dans une rareté — un peu de travail d'édition pour toi."
+    }
+  ],
+  "launch": { "view": "canvas" }
+}
