@@ -42,7 +42,7 @@ const prefix=mobile?'m-reveal-':'reveal-',overlay=mobile?'#m-reveal':'#pack-reve
 await start();await page.screenshot({path:path.join(output,mode+'-booster-sceau.png')});
 const pack=page.locator('#'+prefix+'pack'),box=await pack.boundingBox();await page.mouse.move(box.x+box.width*.4,box.y+box.height*.4);await page.mouse.down();await page.mouse.move(box.x+box.width*.58,box.y+box.height*.4,{steps:4});await page.mouse.up();assert.equal(await page.locator(overlay).getAttribute('data-reveal-phase'),'pack');
 await page.locator('#'+prefix+'next').click();await page.keyboard.press('Space');await page.waitForTimeout(100);assert.equal(await page.locator(overlay).getAttribute('data-reveal-phase'),'cards');
-await page.locator('#'+prefix+'stage').click();await page.waitForTimeout(100);assert.match(await page.locator('#'+prefix+'seal').innerText(),/^2 \/ 14/);
+await page.locator('#'+prefix+'stage').click();await page.waitForFunction(p=>(document.getElementById(p+'seal').innerText||'').startsWith('2 / 14'),prefix);assert.match(await page.locator('#'+prefix+'seal').innerText(),/^2 \/ 14/);
 await page.waitForTimeout(350);await page.screenshot({path:path.join(output,mode+'-booster-carte.png')});
 await page.evaluate(prefix=>{for(let i=0;i<6;i++)document.getElementById(prefix+'next').click();},prefix);await page.locator('#'+prefix+'all').click();assert.equal(await page.locator('#'+prefix+'spread > article').count(),14);
 await page.waitForTimeout(450);await page.screenshot({path:path.join(output,mode+'-booster-planche.png')});

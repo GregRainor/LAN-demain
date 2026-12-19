@@ -5910,7 +5910,11 @@ let mTcgCompact = false;
 function siteTheme() {
     const fromSettings = tcgNormalizeTheme(state.settings && state.settings.theme);
     if (fromSettings) return fromSettings;
-    const view = selectedMobileTcgView((state.user && state.user.uid) || '');
+    // selectedMobileTcgView est différé dans le workspace : l'appeler ici
+    // chargerait /features/mobile-workspace.js dès l'accueil.
+    const view = mobileTcgArchiveKey
+        ? (tcgArchiveView(state.history[mobileTcgArchiveKey], (state.user && state.user.uid) || '') || tcgSnapshot())
+        : tcgSnapshot();
     const fromSet = view && view.set && tcgNormalizeTheme(view.set.theme);
     if (fromSet) return fromSet;
     return 'zima';

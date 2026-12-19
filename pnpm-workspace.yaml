@@ -4,6 +4,27 @@ allowBuilds:
   protobufjs: false
   re2: false
 
-# Temporary compatible security update until the CLI dependencies adopt qs 6.16.
+# Compatible security updates until the CLI dependencies adopt these releases.
+# firebase-tools is a dev-only CLI: the production runtime has no npm dependency.
 overrides:
-  'qs@<6.16.0': 6.16.0
+  'qs@<6.17.2': 6.17.2
+  'body-parser@1': 1.20.9
+  'body-parser@2': 2.4.0
+  'brace-expansion@1': 1.1.21
+  'brace-expansion@2': 2.1.7
+  'compression@1': 1.8.2
+  'cross-spawn@<7.1.1': 7.1.2
+  'fast-uri@3': 3.1.9
+  'glob@<14.0.6': 14.0.6
+  '@grpc/grpc-js@1': 1.14.7
+  'hono@4': 4.13.16
+  '@hono/node-server@2': 2.1.11
+  'ip-address@10': 10.7.4
+  'minimatch@>=7.0.0 <11.0.1': 11.0.12
+  'morgan@1': 1.12.1
+  'proxy-addr@2': 2.0.8
+  'zod@4': 4.6.6
+  'tar@7': 8.0.5
+  'uuid@<11.1.1': 11.1.1
+  'undici@8': 8.12.2
+  '@opentelemetry/core@1': 2.8.0
